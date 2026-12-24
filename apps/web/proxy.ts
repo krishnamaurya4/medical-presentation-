@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/auth", "/forgot"];
+const PUBLIC = ["/login", "/auth", "/forgot", "/api/mcp"];
 
 /** Refreshes the Supabase session on every page request and sends signed-out people to the sign-in page. */
 export async function proxy(request: NextRequest) {

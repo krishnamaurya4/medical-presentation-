@@ -23,6 +23,13 @@ optional explore agent (Claude, through OpenRouter tool calling) searches the bu
 follows leads, and proposes sources. The engine keeps only sources it can find in PubMed, Crossref or
 ClinicalTrials.gov, and every tool call goes into the search log.
 
+## LuminaMed as an MCP server
+
+Settings > Connect to Claude lets each person make a key. Claude (Claude Code, or a custom connector on the web or
+desktop) can then read that person's projects through `/api/mcp`: list projects, briefs, evidence with passages,
+decks and search logs. It is read-only, and the database answers only from rows the key's owner can see. Keys are
+stored as SHA-256 hashes and expire after 180 days.
+
 ## How models are used
 
 Python does every step that code can do exactly: library searches through their own APIs, de-duplication and
@@ -59,7 +66,7 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 
 ## Database
 
-Apply the six files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
+Apply the seven files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
 editor of a new project, oldest first. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
 
