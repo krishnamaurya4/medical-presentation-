@@ -43,6 +43,12 @@ def health():
             "libraries": sorted(LIBRARIES)}
 
 
+@app.get("/libraries")
+def libraries():
+    from .libraries import LABELS
+    return {"libraries": [{"key": k, "name": LABELS.get(k, k), "about": (LIBRARIES[k].__doc__ or "").strip().split("\n")[0]} for k in LIBRARIES if k != "crossref"]}
+
+
 class SearchIn(BaseModel):
     queries: list[SearchQuery]
     year_from: int | None = None
@@ -331,13 +337,34 @@ async def research_explore(body: ExploreIn):
     return {**out, "screen": screen, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
 
 
+class ChatStepIn(PlanIn):
+    messages: list[dict] = []
+    deck: dict
+    project: dict = {}
+    sources: list[dict] = []
+    evidence: list[dict] = []
+
+
+@app.post("/agent/step", dependencies=[Depends(auth)])
+async def agent_step(body: ChatStepIn):
+    """One step of the chat deck builder. Deck tools run here; database and research tools come back as `pending`."""
+    from .agent.deckchat import step
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await step(r, messages=body.messages[-60:], deck=body.deck, project=body.project, sources=body.sources[:400],
+                         evidence=body.evidence[:600], confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
 @app.get("/llm/routes")
 def routes():
     """Models a person may pick for each task, with a readable name and a rough cost for one run."""
     from .llm.models import MODELS, display_name
     usage = {"terms": (3000, 1500), "screen": (20000, 3000), "figs": (3000, 800), "small": (1500, 400), "chat": (2000, 1000),
              "plan": (8000, 3000), "extract": (15000, 2000), "write": (3000, 1200), "review": (30000, 4000), "web": (2000, 1500),
-             "diagram": (1500, 8000), "image": (0, 0), "explore": (60000, 6000)}
+             "diagram": (1500, 8000), "image": (0, 0), "explore": (60000, 6000), "agent": (40000, 4000)}
 
     def m(k, task):
         x = MODELS[k]

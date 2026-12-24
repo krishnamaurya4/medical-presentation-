@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { Editor, type Appr, type Cmt, type Rec, type Ver } from "@/components/editor/Editor";
+import type { Line } from "./chat";
 import { starterDeck, type Deck } from "@/lib/deck";
 import { modelChoices } from "@/lib/models";
 import { getCtx } from "@/lib/org";
@@ -33,11 +34,12 @@ export default async function Slides({ params, searchParams }: { params: Promise
     <form action={create} className="box"><p style={{ marginTop: 0 }}>No deck yet. Start one, then build it from the evidence.</p><button className="pri" disabled={!c.can("edit")}>Start the deck</button></form>
   );
 
-  const [{ data: recs }, { data: cm }, { data: vs }, { data: ap }] = await Promise.all([
+  const [{ data: recs }, { data: cm }, { data: vs }, { data: ap }, { data: chat }] = await Promise.all([
     sb.from("records").select("key,data").eq("project_id", id).eq("screen", "include").limit(500),
     sb.from("comments").select("id,slide_id,body,resolved,created_at,author_id").eq("deck_id", d.id).order("created_at"),
     sb.from("deck_versions").select("version,note,created_at").eq("deck_id", d.id).order("version", { ascending: false }).limit(30),
     sb.from("approvals").select("version,step,decision,note,approval_code,at").eq("deck_id", d.id).order("at", { ascending: false }).limit(50),
+    sb.from("deck_chats").select("display").eq("deck_id", d.id).maybeSingle(),
   ]);
   const models = c.can("agents") ? await modelChoices(c.org.id) : null;
   const records: Rec[] = (recs ?? []).map((r) => {
@@ -49,7 +51,7 @@ export default async function Slides({ params, searchParams }: { params: Promise
 
   return (
     <Editor key={d.id} deckId={d.id} initial={d.spec as Deck} updatedAt={d.updated_at ?? ""} version={d.version} start={start}
-      records={records} comments={comments} models={models} confidential={p?.confidential ?? true} versions={(vs ?? []) as Ver[]} approvals={(ap ?? []) as Appr[]}
+      records={records} comments={comments} chat={(chat?.display ?? []) as Line[]} models={models} confidential={p?.confidential ?? true} versions={(vs ?? []) as Ver[]} approvals={(ap ?? []) as Appr[]}
       perms={{ edit: c.can("edit"), agents: c.can("agents"), export: c.can("export"), med: c.can("approveMed"), mlr: c.can("approveMlr") }} />
   );
 }

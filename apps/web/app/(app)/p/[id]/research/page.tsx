@@ -1,4 +1,5 @@
 import { ModelSelect } from "@/components/ModelSelect";
+import { LIBS, type Plan } from "@/lib/libraries";
 import { modelChoices } from "@/lib/models";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -17,7 +18,8 @@ export default async function Research({ params, searchParams }: { params: Promi
     sb.from("searches").select("library,query,total,retrieved,ran_at").eq("project_id", id).order("ran_at", { ascending: false }).limit(20),
     sb.from("records").select("id", { count: "exact", head: true }).eq("project_id", id),
   ]);
-  const plan = (p?.brief as { plan?: { concepts: { name: string; terms: string[]; mesh?: string[] }[]; pubmed: string; europepmc?: string; ctgov?: string; questions?: string[]; years?: number[] } })?.plan;
+  const plan = (p?.brief as { plan?: Plan })?.plan;
+  const groups = [...new Set(LIBS.map((l) => l.group))];
   const can = c.can("agents");
   const choices = can ? await modelChoices(c.org.id) : null;
   const { data: libs } = await sb.from("library_connections").select("name").eq("org_id", c.org.id).eq("enabled", true).order("created_at");
@@ -47,11 +49,16 @@ export default async function Research({ params, searchParams }: { params: Promi
         {plan && (
           <form action={runSearch.bind(null, id)} className="box" style={{ display: "grid", gap: 10 }}>
             <h3>2. Run the searches</h3>
-            {(["pubmed", "europepmc", "ctgov"] as const).map((l) => (
-              <label className="f" key={l}>
-                <span><input type="checkbox" name={l} defaultChecked /> {{ pubmed: "PubMed", europepmc: "Europe PMC", ctgov: "ClinicalTrials.gov" }[l]}</span>
-                <textarea name={`q_${l}`} rows={3} defaultValue={plan[l] ?? ""} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
-              </label>
+            {groups.map((g) => (
+              <details key={g} open={g !== "Biotech"} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "8px 12px" }}>
+                <summary style={{ cursor: "pointer", fontWeight: 600 }}>{g}</summary>
+                {LIBS.filter((l) => l.group === g).map((l) => (
+                  <label className="f" key={l.key} style={{ marginTop: 8 }}>
+                    <span><input type="checkbox" name={l.key} defaultChecked={l.on && !!l.query(plan)} /> <b>{l.name}</b> <span className="note">{l.about}</span></span>
+                    <textarea name={`q_${l.key}`} rows={2} defaultValue={l.query(plan)} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
+                  </label>
+                ))}
+              </details>
             ))}
             <p className="note" style={{ margin: 0 }}>Searches run in Python through each library&apos;s own API. Duplicates are merged and clear matches are screened in code; borderline records are screened by Claude on the Evidence tab.</p>
             <div><button className="pri" disabled={!can}>Run searches</button></div>
@@ -61,7 +68,7 @@ export default async function Research({ params, searchParams }: { params: Promi
           <h3>3. Explore with AI (optional)</h3>
           <p className="note" style={{ margin: 0 }}>An AI agent runs its own searches across the libraries you tick, follows leads, and suggests sources. Every suggestion is checked against PubMed, Crossref or ClinicalTrials.gov before it&apos;s added, and every search it ran goes in the search log.</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
-            {([["search_pubmed", "PubMed"], ["search_europepmc", "Europe PMC"], ["search_ctgov", "ClinicalTrials.gov"]] as const).map(([k, l]) => <label key={k}><input type="checkbox" name={k} defaultChecked /> {l}</label>)}
+            {([["search_pubmed", "PubMed", true], ["search_europepmc", "Europe PMC", true], ["search_ctgov", "ClinicalTrials.gov", true], ["search_openalex", "OpenAlex", true], ["search_semanticscholar", "Semantic Scholar", false], ["search_preprints", "Preprints", false]] as const).map(([k, l, on]) => <label key={k}><input type="checkbox" name={k} defaultChecked={on} /> {l}</label>)}
             {(libs ?? []).map((l) => <label key={l.name}><input type="checkbox" name="lib" value={l.name} defaultChecked /> {l.name}</label>)}
           </div>
           {!(libs ?? []).length && c.can("integ") && <p className="note" style={{ margin: 0 }}>To add your own licensed libraries, go to Libraries in the side menu.</p>}

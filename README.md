@@ -23,6 +23,21 @@ optional explore agent (Claude, through OpenRouter tool calling) searches the bu
 follows leads, and proposes sources. The engine keeps only sources it can find in PubMed, Crossref or
 ClinicalTrials.gov, and every tool call goes into the search log.
 
+## Chat deck builder
+
+The Chat tab beside the slides lets a person build and edit a deck by talking to Claude. It can save the brief, make the
+search plan, search the libraries, screen sources, extract findings with exact passages, write the deck and edit any slide.
+Each browser call is one short step (`/agent/step` on the engine), so nothing times out and every step shows as it happens.
+Slide changes are checked in Python: numbers must come from the cited sources, citations must be project sources, no
+promotional wording. Changes go through the editor, so Undo and autosave work, and the deck stays a draft until MLR approval.
+
+## Libraries
+
+Built in and free: PubMed, Europe PMC, OpenAlex, Semantic Scholar, preprints (medRxiv, bioRxiv via Europe PMC),
+ClinicalTrials.gov, FDA drug labels and adverse event reports (openFDA), DailyMed, ChEMBL and UniProt. Labels and database
+records are reference data, so screening sends them to a person instead of excluding them. Licensed libraries (Embase,
+Scopus, Web of Science, Cortellis and others) connect on the Libraries page through MCP with the customer's own key.
+
 ## LuminaMed as an MCP server
 
 Settings > Connect to Claude lets each person make a key. Claude (Claude Code, or a custom connector on the web or
@@ -66,7 +81,7 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 
 ## Database
 
-Apply the seven files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
+Apply the eight files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
 editor of a new project, oldest first. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
 

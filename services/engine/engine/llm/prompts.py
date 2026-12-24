@@ -21,6 +21,7 @@ def search_terms(brief: dict) -> list[dict]:
         '{"concepts":[{"name":"...","terms":["synonyms and drug names"],"mesh":["MeSH headings"]}],'
         '"pubmed":"a PubMed query using [Mesh] and [tiab] tags",'
         '"europepmc":"a Europe PMC query","ctgov":"a ClinicalTrials.gov search term",'
+        '"openalex":"plain-word query with AND/OR","drugs":["generic drug names in the brief"],"targets":["gene or protein targets, if any"],'
         '"include_types":["Randomized Controlled Trial", "Systematic Review", ...],"years":[from,to],'
         '"questions":["the evidence questions the deck must answer"]}\n\nBrief:\n' + json.dumps(brief, ensure_ascii=False))}]
 

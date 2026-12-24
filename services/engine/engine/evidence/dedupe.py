@@ -71,6 +71,12 @@ def dedupe(records: list[Record], threshold: int = 95) -> tuple[list[Record], in
     return out, removed
 
 
+# Sources whose records carry no reliable study-design tags (or are reference data, not studies):
+# the design filter doesn't apply to them; screening decides.
+NO_DESIGN_TAGS = {"ctgov", "openalex", "semanticscholar", "preprints", "openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot"}
+REFERENCE_SOURCES = {"openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot"}
+
+
 def apply_filters(records: list[Record], *, year_from: int | None = None, year_to: int | None = None,
                   include_types: list[str] | None = None, exclude_types: list[str] | None = None,
                   languages: list[str] | None = None, drop_retracted: bool = True,
@@ -91,7 +97,7 @@ def apply_filters(records: list[Record], *, year_from: int | None = None, year_t
             drop("before date range"); continue
         if year_to and r.year and r.year > year_to:
             drop("after date range"); continue
-        if inc and r.source != "ctgov" and not any(any(i in t for t in types) for i in inc):
+        if inc and r.source not in NO_DESIGN_TAGS and not any(any(i in t for t in types) for i in inc):
             drop("study design not wanted"); continue
         if exc and any(any(e in t for t in types) for e in exc):
             drop("excluded publication type"); continue
@@ -119,6 +125,8 @@ def rule_screen(records: list[Record], concept_groups: list[list[str]]) -> tuple
             inc.append(r)
         elif sum(anywhere) >= max(1, len(concept_groups) - 1):
             border.append(r)
+        elif r.source in REFERENCE_SOURCES:
+            border.append(r)  # labels and database records are looked up by drug or target name, so a person decides
         else:
             exc.append(r)
     return inc, border, exc

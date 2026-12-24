@@ -6,6 +6,7 @@ import {
   type Block, type Deck, type InfoItem, type Slide,
 } from "@/lib/deck";
 import * as A from "@/app/(app)/p/[id]/slides/actions";
+import * as C from "@/app/(app)/p/[id]/slides/chat";
 import { Grid } from "./Grid";
 import { ModelSelect } from "@/components/ModelSelect";
 import type { ModelChoices } from "@/lib/models";
@@ -15,20 +16,21 @@ export type Cmt = { id: string; slide_id: string; body: string; resolved: boolea
 export type Ver = { version: number; note: string; created_at: string };
 export type Appr = { version: number; step: string; decision: string; note: string; approval_code: string | null; at: string };
 type Perms = { edit: boolean; agents: boolean; export: boolean; med: boolean; mlr: boolean };
-type Tab = "design" | "insert" | "block" | "cite" | "ai" | "comments" | "review";
+type Tab = "chat" | "design" | "insert" | "block" | "cite" | "ai" | "comments" | "review";
 
 const MAX_HISTORY = 100;
 const ensureIds = (d: Deck): Deck => ({ ...d, slides: d.slides.map((s) => (s.id ? s : { ...s, id: newId() })) });
 
 export function Editor(props: {
   deckId: string; initial: Deck; updatedAt: string; version: number; records: Rec[]; comments: Cmt[];
-  versions: Ver[]; approvals: Appr[]; perms: Perms; start: number; models?: ModelChoices | null; confidential?: boolean;
+  versions: Ver[]; approvals: Appr[]; perms: Perms; start: number; models?: ModelChoices | null; confidential?: boolean; chat?: C.Line[];
 }) {
   const { deckId, perms } = props;
   const [deck, setDeck] = useState<Deck>(() => ensureIds({ ...props.initial, cite_style: props.initial.cite_style ?? "AMA" }));
   const [cur, setCur] = useState(Math.min(props.start, props.initial.slides.length - 1));
   const [sel, setSel] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>("design");
+  const canChat = perms.edit && perms.agents;
+  const [tab, setTab] = useState<Tab>(canChat ? "chat" : "design");
   const [save, setSave] = useState<"saved" | "saving" | "unsaved" | "conflict" | "error">("saved");
   const [msg, setMsg] = useState("");
   const [version, setVersion] = useState(props.version);
@@ -154,7 +156,7 @@ export function Editor(props: {
   const setTheme = (t: Partial<typeof theme>) => change((d) => ({ ...d, theme: { ...theme, ...t } }));
   const latestFor = (step: string) => approvals.filter((a) => a.step === step && a.version === version).sort((a, b) => b.at.localeCompare(a.at))[0];
 
-  const tabs: [Tab, string][] = [["design", "Design"], ["insert", "Insert"], ["block", "Selected"], ["cite", "Sources"], ["ai", "AI"], ["comments", "Comments"], ["review", "Review"]];
+  const tabs: [Tab, string][] = [...(canChat ? [["chat", "Chat"] as [Tab, string]] : []), ["design", "Design"], ["insert", "Insert"], ["block", "Selected"], ["cite", "Sources"], ["ai", "AI"], ["comments", "Comments"], ["review", "Review"]];
   const saveLabel = { saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…", conflict: "Someone else changed this deck. Reload to see their version.", error: "Not saved" }[save];
 
   return (
@@ -194,6 +196,7 @@ export function Editor(props: {
         </div>
         <aside className="insp" aria-label="Editor panel">
           <div className="wrapb" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={"sm" + (tab === k ? " pri" : "")} onClick={() => setTab(k)}>{l}</button>)}</div>
+          {canChat && <div hidden={tab !== "chat"}><ChatPanel deckId={deckId} deck={deck} change={change} initial={props.chat ?? []} mp={mp} go={go} /></div>}
           {tab === "design" && <Design deck={deck} slide={slide} theme={theme} setTheme={setTheme} setSlide={setSlide} change={change} perms={perms}
             dup={dupSlide} move={moveSlide} del={delSlide} />}
           {tab === "insert" && <Insert addSlide={addSlide} addBlock={addBlock} perms={perms} setMsg={setMsg} />}
@@ -604,6 +607,78 @@ function Present({ deck, start, close }: { deck: Deck; start: number; close: (i:
         <div>Slide {k + 1} of {shown.length}</div>
         {next && <><div className="note" style={{ color: "#fff9" }}>Next</div><div className="canvas"><SlideView deck={deck} index={next.i} /></div></>}
         <div className="pn">{cur.s.notes || "No speaker notes on this slide."}</div></aside>
+    </div>
+  );
+}
+
+// ---------------- Chat
+const CHAT_IDEAS = ["Build a 9-slide deck for cardiologists from the evidence", "Make slide 3 a chart", "Shorten every slide for a patient audience",
+  "Check the deck and fix what you can", "Use the clinical blue palette and Vancouver references"];
+
+function ChatPanel({ deckId, deck, change, initial, mp, go }: { deckId: string; deck: Deck; change: (n: Deck | ((d: Deck) => Deck)) => void; initial: C.Line[]; mp: MP; go: (i: number) => void }) {
+  const [lines, setLines] = useState<C.Line[]>(initial);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [before, setBefore] = useState<Deck | null>(null);
+  const deckRef = useRef(deck); deckRef.current = deck;
+  const stop = useRef(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "nearest" }); }, [lines, busy]);
+
+  async function send(msg: string) {
+    if (!msg.trim() || busy) return;
+    setBusy(true); setErr(""); stop.current = false;
+    const snapshot = structuredClone(deckRef.current);
+    let changed = false;
+    setLines((l) => [...l, { role: "user", text: msg.trim(), at: new Date().toISOString() }]); setText("");
+    const model = mp.pick.agent ?? "";
+    let r = await C.chatSend(deckId, msg, deckRef.current, model);
+    for (let n = 0; n < 20; n++) {
+      if (!r.ok) { setErr(r.error); break; }
+      setLines(r.display);
+      if (r.deck) {
+        const next = ensureIds(r.deck); changed = true;
+        change(next); deckRef.current = next;
+      }
+      if (r.done || stop.current) break;
+      r = await C.chatStep(deckId, deckRef.current, model);
+    }
+    if (changed) setBefore(snapshot);
+    setBusy(false);
+  }
+
+  const last = lines[lines.length - 1];
+  return (
+    <div className="chat">
+      <h5 style={{ marginTop: 6 }}>Build and edit with Claude</h5>
+      <div className="chatlog" aria-live="polite">
+        {!lines.length && <div className="tip">Tell Claude what you need. It can save the brief, search the libraries, screen sources, extract findings and write or change slides.
+          Every number is checked against its source, and the deck stays a draft until MLR approval.</div>}
+        {lines.map((l, i) => l.role === "step" || l.role === "error"
+          ? <div key={i} className={"cstep" + (l.role === "error" ? " bad" : "")}>{l.role === "error" ? "⚠ " : "✓ "}{l.text}</div>
+          : <div key={i} className={"cmsg " + (l.role === "user" ? "me" : "ai")}>
+              <div style={{ whiteSpace: "pre-wrap" }}>{l.text}</div>
+              {l.role === "question" && l === last && !busy && !!l.options?.length && <div className="wrapb" style={{ marginTop: 8 }}>{l.options.map((o) => <button key={o} className="sm" onClick={() => send(o)}>{o}</button>)}</div>}
+            </div>)}
+        {busy && <div className="cstep">Working… <button className="sm" style={{ minHeight: 24, padding: "0 8px" }} onClick={() => { stop.current = true; }}>Stop after this step</button></div>}
+        {err && <div className="cstep bad" role="alert">⚠ {err}</div>}
+        <div ref={end} />
+      </div>
+      {before && !busy && <div className="wrapb" style={{ margin: "6px 0" }}>
+        <button className="sm" onClick={() => { change(before); setBefore(null); }}>Undo the chat&apos;s last changes</button>
+        <button className="sm" onClick={() => go(0)}>Go to slide 1</button>
+      </div>}
+      <form onSubmit={(e) => { e.preventDefault(); send(text); }}>
+        <textarea aria-label="Message to Claude" value={text} disabled={busy} rows={3} placeholder="For example: build a 9-slide deck for cardiologists in India"
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
+        <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6 }}>
+          <button className="pri sm" disabled={busy || !text.trim()}>Send</button>
+          {!!lines.length && !busy && <button type="button" className="sm" onClick={async () => { if (confirm("Clear this deck's chat for everyone? The slides stay as they are.")) { await C.chatClear(deckId); setLines([]); setBefore(null); } }}>Clear chat</button>}
+        </div>
+      </form>
+      <Pick mp={mp} task="agent" disabled={busy} />
+      {!lines.length && <><h5>Try</h5><div className="wrapb">{CHAT_IDEAS.map((x) => <button key={x} className="sm" onClick={() => setText(x)} style={{ textAlign: "left" }}>{x}</button>)}</div></>}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from ..libraries import ClinicalTrialsGov, Crossref, EuropePMC, PubMed
+from ..libraries import ClinicalTrialsGov, Crossref, EuropePMC, OpenAlex, Preprints, PubMed, SemanticScholar
 from ..llm.prompts import sys
 from ..llm.router import RouteError, Router
 from ..mcp_client import McpClient, McpError
@@ -22,6 +22,9 @@ BUILTIN = {
     "search_pubmed": ("PubMed", PubMed, "PubMed query; [Mesh] and [tiab] tags allowed"),
     "search_europepmc": ("Europe PMC", EuropePMC, "Europe PMC query"),
     "search_ctgov": ("ClinicalTrials.gov", ClinicalTrialsGov, "plain search terms for trials"),
+    "search_openalex": ("OpenAlex", OpenAlex, "plain words; AND, OR and NOT in capitals allowed"),
+    "search_semanticscholar": ("Semantic Scholar", SemanticScholar, "plain words"),
+    "search_preprints": ("Preprints (medRxiv, bioRxiv; not peer reviewed)", Preprints, "Europe PMC query"),
 }
 PMID = re.compile(r"^\d{4,9}$")
 NCT = re.compile(r"^NCT\d{8}$", re.I)
