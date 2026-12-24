@@ -46,16 +46,17 @@ export default async function Research({ params, searchParams }: { params: Promi
             </>
           )}
         </div>
-        {plan && (
+        {(
           <form action={runSearch.bind(null, id)} className="box" style={{ display: "grid", gap: 10 }}>
             <h3>2. Run the searches</h3>
+            {!plan && <p className="note" style={{ margin: 0 }}>Make the search plan first and each query fills in for you. Or type your own queries in the libraries you want, then run them.</p>}
             {groups.map((g) => (
               <details key={g} open={g !== "Biotech"} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "8px 12px" }}>
                 <summary style={{ cursor: "pointer", fontWeight: 600 }}>{g}</summary>
                 {LIBS.filter((l) => l.group === g).map((l) => (
                   <label className="f" key={l.key} style={{ marginTop: 8 }}>
-                    <span><input type="checkbox" name={l.key} defaultChecked={l.on && !!l.query(plan)} /> <b>{l.name}</b> <span className="note">{l.about}</span></span>
-                    <textarea name={`q_${l.key}`} rows={2} defaultValue={l.query(plan)} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
+                    <span><input type="checkbox" name={l.key} defaultChecked={l.on && !!plan && !!l.query(plan)} /> <b>{l.name}</b> <span className="note">{l.about}</span></span>
+                    <textarea name={`q_${l.key}`} rows={2} defaultValue={plan ? l.query(plan) : ""} placeholder={plan ? "" : "Your query"} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
                   </label>
                 ))}
               </details>

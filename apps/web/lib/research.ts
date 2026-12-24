@@ -40,15 +40,15 @@ export async function runSearchCore(id: string, libs: string[], custom: Record<s
   const sb = await supabaseServer();
   const { data: p } = await sb.from("projects").select("brief").eq("id", id).single();
   const plan = (p?.brief as { plan?: Plan })?.plan;
-  if (!plan) throw new Error("Make the search plan first.");
-  const q: Record<string, string> = Object.fromEntries(LIBS.map((l) => [l.key, String(custom[l.key] ?? l.query(plan)).trim()]));
+  if (!plan && !Object.values(custom).some((v) => v.trim())) throw new Error("Make the search plan first, or type your own query for a library.");
+  const q: Record<string, string> = Object.fromEntries(LIBS.map((l) => [l.key, String(custom[l.key] ?? (plan ? l.query(plan) : "")).trim()]));
   const use = libs.filter((l) => LIB_KEYS.includes(l) && q[l]);
   if (!use.length) throw new Error("Tick at least one library and give it a query.");
-  const [y0, y1] = plan.years ?? [];
+  const [y0, y1] = plan?.years ?? [];
   const r = await engine<{ log: { searches: { library: string; query: string; total: number; retrieved: number }[] }; records: { access: string }[];
     screen: { include: string[]; borderline: string[]; exclude: string[] } | null; failed: string[] }>("/search", {
     queries: use.map((l) => ({ library: l, query: q[l], max_results: 200, date_from: y0 ? String(y0) : null, date_to: y1 ? String(y1) : null })),
-    year_from: y0 ?? null, year_to: y1 ?? null, include_types: plan.include_types ?? [], concept_groups: conceptGroups(plan),
+    year_from: y0 ?? null, year_to: y1 ?? null, include_types: plan?.include_types ?? [], concept_groups: conceptGroups(plan),
   });
   const round = Math.floor(Date.now() / 1000);
   if (r.log.searches.length) await sb.from("searches").insert(r.log.searches.map((s) => ({ project_id: id, library: s.library, query: s.query, total: s.total, retrieved: s.retrieved, round })));
