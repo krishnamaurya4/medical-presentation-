@@ -40,3 +40,20 @@ def test_research_plan_with_mocked_model():
         out = c.post("/research/plan", json={"brief": {"objective": "x"}}).json()
         assert out["plan"]["pubmed"] == "empagliflozin[tiab]"
         assert _j.loads(route.calls[0].request.content)["model"] == "anthropic/claude-sonnet-5.6"
+
+
+def test_engine_refuses_calls_without_a_token(monkeypatch):
+    from fastapi.testclient import TestClient
+    from engine import config
+    from engine.main import app
+    c = TestClient(app)
+    monkeypatch.setenv("LM_LOCAL_DEV", "0")
+    config.get_settings.cache_clear()
+    assert c.post("/check", json={"text": "x"}).status_code == 503
+    monkeypatch.setenv("LM_SERVICE_TOKEN", "s3cret")
+    config.get_settings.cache_clear()
+    assert c.post("/check", json={"text": "x"}).status_code == 401
+    assert c.post("/check", json={"text": "x"}, headers={"x-service-token": "s3cret"}).status_code == 200
+    monkeypatch.delenv("LM_SERVICE_TOKEN")
+    monkeypatch.setenv("LM_LOCAL_DEV", "1")
+    config.get_settings.cache_clear()

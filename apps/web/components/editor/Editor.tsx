@@ -164,7 +164,7 @@ export function Editor(props: {
         <button className="sm" onClick={() => setPresent(true)}>Present</button>
         {perms.export && <>
           <a href={`/api/export/${deckId}?fmt=pptx`} onClick={(e) => { if (save !== "saved") { e.preventDefault(); setMsg("Wait a moment for the save to finish, then export."); } }}><button className="sm pri">Export PowerPoint</button></a>
-          <a href={`/api/export/${deckId}?fmt=pdf`} onClick={(e) => { if (save !== "saved") { e.preventDefault(); setMsg("Wait a moment for the save to finish, then export."); } }}><button className="sm">Export PDF</button></a>
+          <a href={`/print/${deckId}`} target="_blank" rel="noopener" onClick={(e) => { if (save !== "saved") { e.preventDefault(); setMsg("Wait a moment for the save to finish, then export."); } }}><button className="sm">Export PDF</button></a>
         </>}
       </div>
       {msg && <p className="note" role="status" style={{ margin: "0 0 10px" }}>{msg} <button className="sm" onClick={() => setMsg("")} style={{ minHeight: 26, padding: "0 8px" }}>OK</button></p>}
@@ -281,7 +281,8 @@ function Insert({ addSlide, addBlock, perms, setMsg }: { addSlide: (k: string) =
       <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={dis} onChange={async (e) => {
         const f = e.target.files?.[0]; if (!f) return;
         if (f.size > 4 * 1024 * 1024) { setMsg("That picture is over 4 MB. Make it smaller and try again."); return; }
-        addBlock({ type: "image", image: await fileToDataUrl(f), caption: "" }); e.target.value = "";
+        const url = await fileToDataUrl(f);
+        addBlock({ type: "image", image: url, png: await svgToPng(url), caption: "" }); e.target.value = "";
       }} />
       <p className="tip">PNG, JPG, WebP or SVG, up to 4 MB. Add the source in the caption if it isn't yours.</p>
       <h5>Paste data from Excel</h5>
@@ -363,7 +364,7 @@ function BlockPanel({ b, i, set, move, del, dup, perms, deckId, palette, setMsg 
         <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={dis} onChange={async (e) => {
           const f = e.target.files?.[0]; if (!f) return;
           if (f.size > 4 * 1024 * 1024) { setMsg("That picture is over 4 MB."); return; }
-          const url = await fileToDataUrl(f); set((x) => ({ ...x, image: url, ai: false })); e.target.value = "";
+          const url = await fileToDataUrl(f); const png = await svgToPng(url); set((x) => ({ ...x, image: url, png, ai: false })); e.target.value = "";
         }} />
         {b.ai && b.image?.startsWith("data:image/svg") && perms.agents && <>
           <h5>Change this AI diagram</h5>
@@ -374,11 +375,31 @@ function BlockPanel({ b, i, set, move, del, dup, perms, deckId, palette, setMsg 
             const r = await A.aiDiagram(deckId, ask, palette, svg);
             setBusy(false);
             if (!r.ok) { setMsg(r.error); return; }
-            set((x) => ({ ...x, image: encodeSvg(r.data.svg) })); setAsk(""); setMsg(`Diagram changed with ${r.data.model} for about $${r.data.spent_usd.toFixed(3)}.`);
+            const url = encodeSvg(r.data.svg); const png = await svgToPng(url);
+            set((x) => ({ ...x, image: url, png })); setAsk(""); setMsg(`Diagram changed with ${r.data.model} for about $${r.data.spent_usd.toFixed(3)}.`);
           }}>{busy ? "Changing…" : "Change it"}</button></>}
         <p className="tip">Write the source or "AI-generated, illustrative" in the caption under the picture.</p></>}
     </div>
   );
+}
+/** A PNG copy of an SVG picture, made here in the browser, so PowerPoint export works on servers without an SVG renderer. */
+export function svgToPng(dataUrl: string, width = 1600): Promise<string> {
+  return new Promise((res) => {
+    if (typeof document === "undefined" || !dataUrl.startsWith("data:image/svg")) return res("");
+    const img = new Image();
+    const t = setTimeout(() => res(""), 4000);
+    img.onload = () => {
+      clearTimeout(t);
+      try {
+        const ratio = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 0.625;
+        const c = document.createElement("canvas"); c.width = width; c.height = Math.round(width * ratio);
+        const g = c.getContext("2d"); if (!g) return res("");
+        g.drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL("image/png"));
+      } catch { res(""); }
+    };
+    img.onerror = () => { clearTimeout(t); res(""); };
+    img.src = dataUrl;
+  });
 }
 export const encodeSvg = (svg: string) => "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg)));
 export const decodeSvg = (url: string) => { const [h, b] = url.split(","); return h.includes(";base64") ? decodeURIComponent(escape(atob(b))) : decodeURIComponent(b); };
@@ -460,7 +481,8 @@ function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, pale
       <button className="sm pri" style={{ marginTop: 6 }} disabled={!can || !dp.trim()} onClick={async () => {
         setBusy("dia"); const r = await A.aiDiagram(deckId, dp, palette); setBusy("");
         if (!r.ok) { setMsg(r.error); return; }
-        addBlock({ type: "image", image: encodeSvg(r.data.svg), caption: "AI-generated diagram, illustrative only", ai: true, prompt: dp }); setDp("");
+        const url = encodeSvg(r.data.svg);
+        addBlock({ type: "image", image: url, png: await svgToPng(url), caption: "AI-generated diagram, illustrative only", ai: true, prompt: dp }); setDp("");
         setMsg(`Diagram added with ${r.data.model} for about $${r.data.spent_usd.toFixed(3)}. Select it to change it with words.`);
       }}>{busy === "dia" ? "Drawing…" : "Draw it"}</button>
       <p className="tip">Diagrams are drawn as clean vector graphics in your colours. Anything unsafe in them is removed before they're shown.</p>

@@ -1,6 +1,7 @@
 """HTTP API for the web app. Every endpoint is plain Python except /llm/*, which goes through the router."""
 from __future__ import annotations
 
+import hmac
 import asyncio
 from typing import Any
 
@@ -23,8 +24,13 @@ app = FastAPI(title="LuminaMed engine", version=__version__)
 
 
 def auth(x_service_token: str = Header(default="")):
-    tok = get_settings().service_token
-    if tok and x_service_token != tok:
+    s = get_settings()
+    tok = s.service_token
+    if not tok:
+        if s.local_dev:
+            return
+        raise HTTPException(503, "Set LM_SERVICE_TOKEN on the engine first")
+    if not hmac.compare_digest(x_service_token.encode(), tok.encode()):
         raise HTTPException(401, "Wrong or missing service token")
 
 

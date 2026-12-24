@@ -1,3 +1,5 @@
+import os
+os.environ.setdefault("LM_LOCAL_DEV", "1")
 import sys
 from pathlib import Path
 

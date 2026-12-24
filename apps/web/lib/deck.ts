@@ -6,7 +6,7 @@ export type Block = {
   type: "text" | "bullets" | "stat" | "table" | "chart" | "steps" | "forest" | "evidence" | "image" | "info";
   text?: string; items?: (string | { title: string; detail?: string } | InfoItem)[]; value?: string; label?: string; detail?: string;
   rows?: (string | number)[][]; header?: boolean; highlight?: number | null; kind?: string;
-  labels?: string[]; series?: Series[]; title?: string; unit?: string; show_values?: boolean; meta?: string[][]; image?: string; caption?: string;
+  labels?: string[]; series?: Series[]; title?: string; unit?: string; show_values?: boolean; meta?: string[][]; image?: string; png?: string; caption?: string;
   cols?: string[]; ai?: boolean; prompt?: string;
 };
 export type Layout = "cover" | "section" | "content" | "two_column" | "references";

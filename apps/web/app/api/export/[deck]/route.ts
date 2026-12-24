@@ -5,6 +5,8 @@ import { buildReferences } from "@/lib/refs";
 import { supabaseServer } from "@/lib/supabase/server";
 
 /** Builds the file in the engine. Row-level security decides whether this user can read the deck at all. */
+export const maxDuration = 120;
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ deck: string }> }) {
   const { deck } = await params;
   const fmt = req.nextUrl.searchParams.get("fmt") === "pdf" ? "pdf" : "pptx";

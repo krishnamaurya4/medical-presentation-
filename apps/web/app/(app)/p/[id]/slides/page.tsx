@@ -4,6 +4,9 @@ import { starterDeck, type Deck } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
+// Research runs and AI calls can take a few minutes.
+export const maxDuration = 300;
+
 export default async function Slides({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ s?: string }> }) {
   const { id } = await params;
   const start = Math.max(0, Number((await searchParams).s ?? 0) || 0);

@@ -360,7 +360,7 @@ def b_evidence(c, sl, b: Block, x, y, w, h, dark):
 
 
 def b_image(c, sl, b: Block, x, y, w, h, dark):
-    data = b.image
+    data = b.png if (b.png.startswith("data:image/png") and "svg" in b.image.split(",", 1)[0]) else b.image
     if data.startswith("data:"):
         head, body = data.split(",", 1)
         if "svg" in head:
@@ -370,7 +370,11 @@ def b_image(c, sl, b: Block, x, y, w, h, dark):
             if not svg:
                 add_text(c, sl, x, y, w, h, ["Image could not be used safely"], size=12, color="#7a8a8a")
                 return
-            stream = io.BytesIO(svg_to_png(svg))
+            try:
+                stream = io.BytesIO(svg_to_png(svg))
+            except Exception:  # no Cairo library on this server
+                add_text(c, sl, x, y, w, h, ["Open and save this slide in the editor once to include the diagram"], size=12, color="#7a8a8a")
+                return
         else:
             stream = io.BytesIO(base64.b64decode(body))
     else:

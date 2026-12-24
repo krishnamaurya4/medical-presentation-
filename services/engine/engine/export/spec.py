@@ -41,7 +41,8 @@ class Block(BaseModel):
     unit: str = ""
     show_values: bool = True
     meta: list[list[str]] = Field(default_factory=list)  # evidence card: [[label, value]]
-    image: str = ""  # data URL or file path
+    image: str = ""  # data URL
+    png: str = ""  # PNG copy of an SVG image, made in the browser, used when the server can't rasterise SVG
     caption: str = ""
 
 

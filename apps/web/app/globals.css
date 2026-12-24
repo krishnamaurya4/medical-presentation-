@@ -447,3 +447,13 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 .fd.high{border-left:4px solid var(--coral)}.fd.medium{border-left:4px solid var(--warn)}.fd.low{border-left:4px solid var(--line)}
 .fd button{justify-self:start}
 .err{color:var(--coral);font-size:13px}
+/* PDF export through the browser's print */
+.printdeck .pg{width:min(1100px,100%);margin:0 auto 18px}
+@media print{
+  @page{size:13.333in 7.5in;margin:0}
+  html,body{background:#fff!important}
+  .noprint{display:none!important}
+  .printdeck .pg{width:13.333in;height:7.5in;margin:0;break-after:page;page-break-after:always;overflow:hidden}
+  .printdeck .pg:last-child{break-after:auto;page-break-after:auto}
+  .printdeck .sl{width:13.333in;height:7.5in;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

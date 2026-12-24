@@ -16,7 +16,8 @@ class Settings(BaseSettings):
     contact_email: str = ""  # optional: polite pool for Crossref and OpenAlex
     http_timeout: float = 30.0
 
-    service_token: str = ""  # shared secret the web app sends; empty disables the check (local only)
+    service_token: str = ""  # shared secret the web app sends
+    local_dev: bool = False  # LM_LOCAL_DEV=1 allows running without a token on your own machine only
     max_spend_per_run_usd: float = 5.0
 
 

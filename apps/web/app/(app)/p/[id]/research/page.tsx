@@ -2,6 +2,9 @@ import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { makePlan, runSearch } from "./actions";
 
+// Research runs and AI calls can take a few minutes.
+export const maxDuration = 300;
+
 export default async function Research({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const c = await getCtx();
