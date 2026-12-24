@@ -26,3 +26,17 @@ def test_cite_check_pool_export():
     assert p["pooled"]["estimate"] < 1
     r = c.post("/export/pptx", json=DECK.model_dump(mode="json"))
     assert r.status_code == 200 and r.content[:2] == b"PK"
+
+
+def test_research_plan_with_mocked_model():
+    import json as _j
+    import httpx
+    import respx
+    plan = {"concepts": [{"name": "SGLT2", "terms": ["empagliflozin"], "mesh": []}], "pubmed": "empagliflozin[tiab]",
+            "europepmc": "empagliflozin", "ctgov": "empagliflozin", "include_types": [], "years": [2008, 2026], "questions": ["q"]}
+    with respx.mock:
+        route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(return_value=httpx.Response(200, json={
+            "choices": [{"message": {"content": _j.dumps(plan)}}], "usage": {"cost": 0.01}}))
+        out = c.post("/research/plan", json={"brief": {"objective": "x"}}).json()
+        assert out["plan"]["pubmed"] == "empagliflozin[tiab]"
+        assert _j.loads(route.calls[0].request.content)["model"] == "anthropic/claude-sonnet-5.6"

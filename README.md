@@ -13,7 +13,7 @@ through medical and MLR review before export.
 |---|---|---|
 | Engine (Python service): library search, de-duplication, screening, evidence checks, statistics, citations, model routing, PowerPoint and PDF export | `services/engine` | First version, 21 tests passing |
 | Database schema with row-level security for organisations, renamable roles, projects, evidence, decks, versions, approvals and share links | `supabase/migrations` | First version, tested on Postgres 16 |
-| Web app (Next.js on Vercel): workspace, outline, slide editor, review, sharing | `apps/web` | Next step |
+| Web app (Next.js 16 on Vercel): sign-in, organisation setup, projects with folders and filters, brief, research plan and searches, search log, evidence screen, deck view and PowerPoint/PDF export, model settings | `apps/web` | First version, builds; the full slide editor from the prototype comes next |
 
 ## How models are used
 
@@ -54,5 +54,14 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 Apply `supabase/migrations` with the Supabase CLI (`supabase db push`) or paste the file into the SQL editor of a
 new project. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
+
+## Run the web app locally
+
+```bash
+cd apps/web
+npm install
+cp .env.example .env.local   # Supabase URL and key, engine URL and token
+npm run dev
+```
 
 See `docs/architecture.md` for how the parts fit together and `docs/setup.md` for deployment.

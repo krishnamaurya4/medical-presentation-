@@ -1,0 +1,58 @@
+import { getCtx } from "@/lib/org";
+import { supabaseServer } from "@/lib/supabase/server";
+import { makePlan, runSearch } from "./actions";
+
+export default async function Research({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const c = await getCtx();
+  const sb = await supabaseServer();
+  const [{ data: p }, { data: searches }, { count }] = await Promise.all([
+    sb.from("projects").select("brief").eq("id", id).single(),
+    sb.from("searches").select("library,query,total,retrieved,ran_at").eq("project_id", id).order("ran_at", { ascending: false }).limit(20),
+    sb.from("records").select("id", { count: "exact", head: true }).eq("project_id", id),
+  ]);
+  const plan = (p?.brief as { plan?: { concepts: { name: string; terms: string[]; mesh?: string[] }[]; pubmed: string; europepmc?: string; ctgov?: string; questions?: string[]; years?: number[] } })?.plan;
+  const can = c.can("agents");
+  return (
+    <div className="rv">
+      <div>
+        <div className="box">
+          <h3>1. Search plan</h3>
+          <p className="note" style={{ marginTop: -6 }}>Claude turns the brief into concepts, MeSH terms and one query per library. You can edit each query before it runs.</p>
+          <form action={makePlan.bind(null, id)}><button className={plan ? "sm" : "pri"} disabled={!can}>{plan ? "Make a new plan" : "Make the search plan"}</button></form>
+          {plan && (
+            <>
+              <h4 style={{ margin: "14px 0 6px" }}>Evidence questions</h4>
+              <ul style={{ margin: 0 }}>{(plan.questions ?? []).map((q, i) => <li key={i}>{q}</li>)}</ul>
+              <h4 style={{ margin: "14px 0 6px" }}>Concepts</h4>
+              {plan.concepts.map((x, i) => <p key={i} style={{ margin: "0 0 6px" }}><b>{x.name}:</b> {[...x.terms, ...(x.mesh ?? []).map((m) => m + " [MeSH]")].join(", ")}</p>)}
+            </>
+          )}
+        </div>
+        {plan && (
+          <form action={runSearch.bind(null, id)} className="box" style={{ display: "grid", gap: 10 }}>
+            <h3>2. Run the searches</h3>
+            {(["pubmed", "europepmc", "ctgov"] as const).map((l) => (
+              <label className="f" key={l}>
+                <span><input type="checkbox" name={l} defaultChecked /> {{ pubmed: "PubMed", europepmc: "Europe PMC", ctgov: "ClinicalTrials.gov" }[l]}</span>
+                <textarea name={`q_${l}`} rows={3} defaultValue={plan[l] ?? ""} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
+              </label>
+            ))}
+            <p className="note" style={{ margin: 0 }}>Searches run in Python through each library&apos;s own API. Duplicates are merged and clear matches are screened in code; borderline records are screened by Claude on the Evidence tab.</p>
+            <div><button className="pri" disabled={!can}>Run searches</button></div>
+          </form>
+        )}
+      </div>
+      <div className="box">
+        <h3>Search log</h3>
+        <p className="note" style={{ marginTop: -6 }}>{count ?? 0} unique records kept so far. Every query is saved exactly as sent, so a reviewer can rerun it.</p>
+        {(searches ?? []).length ? (searches ?? []).map((s, i) => (
+          <div className="flag" key={i} style={{ display: "block" }}>
+            <b>{s.library}</b> <span className="note">{s.total} found · {s.retrieved} retrieved · {new Date(s.ran_at).toLocaleString("en-GB")}</span>
+            <pre style={{ whiteSpace: "pre-wrap", font: "12.5px/1.5 ui-monospace,Menlo,monospace", background: "var(--panel)", borderRadius: 8, padding: 8, margin: "6px 0 0" }}>{s.query}</pre>
+          </div>
+        )) : <p className="note">No searches yet.</p>}
+      </div>
+    </div>
+  );
+}

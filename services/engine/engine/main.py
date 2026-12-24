@@ -159,8 +159,68 @@ async def llm_run(body: LlmIn):
     return {**res, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
 
 
+class PlanIn(BaseModel):
+    brief: dict
+    routes: dict[str, str] = {}
+    confidential: bool = True
+    limit_usd: float | None = None
+
+
+def _router(routes, limit):
+    return Router(routes, budget=Budget(limit or get_settings().max_spend_per_run_usd))
+
+
+@app.post("/research/plan", dependencies=[Depends(auth)])
+async def research_plan(body: PlanIn):
+    """Brief -> concepts, MeSH terms and one query per library. Shown to the user before any search runs."""
+    from .evidence.pipeline import plan_search
+    r = _router(body.routes, body.limit_usd)
+    try:
+        plan = await plan_search(r, body.brief)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {"plan": plan, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+class ScreenIn(PlanIn):
+    records: list[Record]
+    concept_groups: list[list[str]]
+
+
+@app.post("/research/screen", dependencies=[Depends(auth)])
+async def research_screen(body: ScreenIn):
+    """Python screens the clear cases; Claude decides the borderline ones, with a reason for each."""
+    from .evidence.pipeline import screen
+    r = _router(body.routes, body.limit_usd)
+    try:
+        d = await screen(r, body.brief, body.records, body.concept_groups)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {"decisions": {k: {"decision": v[0], "reason": v[1]} for k, v in d.items()},
+            "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+class ExtractIn(PlanIn):
+    question: str
+    record: Record
+    text: str
+
+
+@app.post("/research/extract", dependencies=[Depends(auth)])
+async def research_extract(body: ExtractIn):
+    """Findings with exact passages; rejected and retried if a passage or number is not in the source."""
+    from .evidence.pipeline import extract
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await extract(r, body.question, body.record, body.text, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {"evidence": out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
 @app.get("/llm/routes")
 def routes():
     from .llm.models import MODELS
-    return {"tasks": {k: {"label": t.label, "default": MODELS[t.default].id, "allowed": [MODELS[a].id for a in t.allowed],
+    m = lambda k: {"key": k, "id": MODELS[k].id, "free": MODELS[k].free}
+    return {"tasks": {k: {"label": t.label, "default": m(t.default), "allowed": [m(a) for a in t.allowed],
                           "free_models_allowed": not t.quality_critical} for k, t in TASKS.items()}}
