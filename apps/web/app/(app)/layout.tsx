@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/projects"><span>Projects</span><span /></Link>
         {c.can("integ") && <><h4>Admin</h4><Link href="/settings/models"><span>Models and credits</span><span /></Link></>}
         <div className="me">
+          <Link href="/reset" style={{ marginBottom: 6 }}><span>Change password</span><span /></Link>
           <form action={signOut}><button style={{ width: "100%" }}><span className="av">{c.email[0]?.toUpperCase()}</span><span><span>{c.email}</span><small>{c.role.name}</small></span></button></form>
         </div>
       </aside>
