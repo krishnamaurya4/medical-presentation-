@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { engine } from "@/lib/engine";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -14,6 +15,12 @@ async function routing(orgId: string) {
 }
 
 export async function makePlan(id: string) {
+  let err = "";
+  try { await makePlanInner(id); } catch (e) { err = e instanceof Error ? e.message : String(e); }
+  redirect(`/p/${id}/research${err ? `?err=${encodeURIComponent(err.slice(0, 400))}` : ""}`);
+}
+
+async function makePlanInner(id: string) {
   const c = await getCtx();
   if (!c.can("agents")) throw new Error("Your role can't run agents.");
   const sb = await supabaseServer();
@@ -26,6 +33,12 @@ export async function makePlan(id: string) {
 }
 
 export async function runSearch(id: string, fd: FormData) {
+  let err = "";
+  try { await runSearchInner(id, fd); } catch (e) { err = e instanceof Error ? e.message : String(e); }
+  redirect(`/p/${id}/research${err ? `?err=${encodeURIComponent(err.slice(0, 400))}` : "?ran=1"}`);
+}
+
+async function runSearchInner(id: string, fd: FormData) {
   const c = await getCtx();
   if (!c.can("agents")) throw new Error("Your role can't run agents.");
   const sb = await supabaseServer();

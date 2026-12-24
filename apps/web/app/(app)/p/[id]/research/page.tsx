@@ -5,8 +5,9 @@ import { makePlan, runSearch } from "./actions";
 // Research runs and AI calls can take a few minutes.
 export const maxDuration = 300;
 
-export default async function Research({ params }: { params: Promise<{ id: string }> }) {
+export default async function Research({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string; ran?: string }> }) {
   const { id } = await params;
+  const { err, ran } = await searchParams;
   const c = await getCtx();
   const sb = await supabaseServer();
   const [{ data: p }, { data: searches }, { count }] = await Promise.all([
@@ -17,6 +18,9 @@ export default async function Research({ params }: { params: Promise<{ id: strin
   const plan = (p?.brief as { plan?: { concepts: { name: string; terms: string[]; mesh?: string[] }[]; pubmed: string; europepmc?: string; ctgov?: string; questions?: string[]; years?: number[] } })?.plan;
   const can = c.can("agents");
   return (
+    <>
+    {err && <div className="box" role="alert" style={{ borderLeft: "4px solid var(--coral)", marginBottom: 14 }}><b>That didn&apos;t work.</b> <span>{err}</span></div>}
+    {ran && !err && <div className="box" role="status" style={{ borderLeft: "4px solid var(--good)", marginBottom: 14 }}>Searches finished. The sources are on the Evidence tab.</div>}
     <div className="rv">
       <div>
         <div className="box">
@@ -57,5 +61,6 @@ export default async function Research({ params }: { params: Promise<{ id: strin
         )) : <p className="note">No searches yet.</p>}
       </div>
     </div>
+    </>
   );
 }

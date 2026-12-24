@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -13,8 +13,9 @@ const FIELDS: [string, string, string][] = [
   ["slides", "Number of slides", "9"],
 ];
 
-export default async function Brief({ params }: { params: Promise<{ id: string }> }) {
+export default async function Brief({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; err?: string }> }) {
   const { id } = await params;
+  const { saved, err } = await searchParams;
   const c = await getCtx();
   const sb = await supabaseServer();
   const { data: p } = await sb.from("projects").select("brief,confidential").eq("id", id).single();
@@ -23,15 +24,17 @@ export default async function Brief({ params }: { params: Promise<{ id: string }
   async function save(fd: FormData) {
     "use server";
     const sb = await supabaseServer();
-    const b: Record<string, string> = {};
+    const { data: cur } = await sb.from("projects").select("brief").eq("id", id).single();
+    const b: Record<string, unknown> = { ...((cur?.brief ?? {}) as Record<string, unknown>) }; // keeps the search plan
     FIELDS.forEach(([k]) => (b[k] = String(fd.get(k) ?? "").trim()));
     const { error } = await sb.from("projects").update({ brief: b, confidential: fd.get("confidential") === "on" }).eq("id", id);
-    if (error) throw new Error(error.message);
-    revalidatePath(`/p/${id}/brief`);
+    redirect(`/p/${id}/brief?${error ? `err=${encodeURIComponent(error.message)}` : `saved=${Date.now()}`}`);
   }
 
   return (
     <form action={save} className="box" style={{ display: "grid", gap: 12, maxWidth: 820 }}>
+      {saved && !err && <p role="status" className="chip g" style={{ margin: 0, justifySelf: "start" }}>Brief saved</p>}
+      {err && <p role="alert" className="err" style={{ margin: 0 }}>Not saved: {err}</p>}
       <p className="note" style={{ margin: 0 }}>The agents work only inside this brief. Changing it later asks which steps to run again.</p>
       {FIELDS.map(([k, l, ph]) => (
         <label className="f" key={k}>{l}
