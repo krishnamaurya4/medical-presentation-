@@ -1,0 +1,58 @@
+# LuminaMed AI
+
+Research-to-presentation platform for pharma medical affairs, CROs, CME and hospitals. Agents search the medical
+libraries, extract evidence with exact source passages, and build editable, citation-linked slide decks that go
+through medical and MLR review before export.
+
+- Clickable prototype: https://claude.ai/artifact/Mexsr5BLGzxhgAeJC5AATi
+- Build plan: https://claude.ai/artifact/Ac1bqscWwciGT7QQh4JFK5
+
+## What is in this repository
+
+| Part | Folder | State |
+|---|---|---|
+| Engine (Python service): library search, de-duplication, screening, evidence checks, statistics, citations, model routing, PowerPoint and PDF export | `services/engine` | First version, 21 tests passing |
+| Database schema with row-level security for organisations, renamable roles, projects, evidence, decks, versions, approvals and share links | `supabase/migrations` | First version, tested on Postgres 16 |
+| Web app (Next.js on Vercel): workspace, outline, slide editor, review, sharing | `apps/web` | Next step |
+
+## How models are used
+
+Python does every step that code can do exactly: library searches through their own APIs, de-duplication and
+filters, PDF text and tables, statistics, charts, citations, number checks and file export. Models are called only
+through `engine/llm/router.py`, which picks one per task through OpenRouter:
+
+- **Claude** for research planning, abstract screening, evidence extraction, medical writing and the medical and
+  regulatory review. These tasks never run on free models, whatever the settings say.
+- **Free models** only for low-risk work: titles, summaries, alt text, simple chat and reading figures in published
+  papers. A free model's answer that fails its check is retried on Claude.
+- **Confidential data never goes to free models**, and confidential calls ask OpenRouter for providers that do not
+  store or train on prompts.
+- Every answer passes a Python check before it is used. Extracted evidence is rejected unless its passage is in the
+  source text and every number in the claim is in that passage.
+- A spend limit per run stops paid calls when it is reached.
+
+## Run the engine locally
+
+```bash
+cd services/engine
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env   # add your OpenRouter key
+pytest -q
+uvicorn engine.main:app --reload
+```
+
+Open http://localhost:8000/docs for the API. PDF export needs LibreOffice; the Docker image includes it:
+
+```bash
+docker build -t luminamed-engine services/engine
+docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
+```
+
+## Database
+
+Apply `supabase/migrations` with the Supabase CLI (`supabase db push`) or paste the file into the SQL editor of a
+new project. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
+changed afterwards. Keep API keys in Supabase Vault, never in tables.
+
+See `docs/architecture.md` for how the parts fit together and `docs/setup.md` for deployment.

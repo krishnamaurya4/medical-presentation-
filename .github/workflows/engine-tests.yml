@@ -1,0 +1,19 @@
+name: Engine tests
+on:
+  push:
+    paths: ["services/engine/**", ".github/workflows/engine-tests.yml"]
+  pull_request:
+    paths: ["services/engine/**"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q

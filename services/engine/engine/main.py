@@ -1,0 +1,166 @@
+"""HTTP API for the web app. Every endpoint is plain Python except /llm/*, which goes through the router."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from . import __version__, checks, citations, stats
+from .config import get_settings
+from .evidence import apply_filters, dedupe, rule_screen
+from .evidence.pipeline import search_log
+from .export import Deck, build_pptx, pptx_to_pdf
+from .export.pdf import PdfError
+from .libraries import LIBRARIES, LibraryError
+from .llm.router import TASKS, Budget, RouteError, Router
+from .models import Record, SearchQuery
+from .pdfread import read_pdf, read_tables
+
+app = FastAPI(title="LuminaMed engine", version=__version__)
+
+
+def auth(x_service_token: str = Header(default="")):
+    tok = get_settings().service_token
+    if tok and x_service_token != tok:
+        raise HTTPException(401, "Wrong or missing service token")
+
+
+@app.get("/health")
+def health():
+    from .export.pdf import soffice
+    s = get_settings()
+    return {"ok": True, "version": __version__, "openrouter": bool(s.openrouter_api_key), "pdf_export": bool(soffice()),
+            "libraries": sorted(LIBRARIES)}
+
+
+class SearchIn(BaseModel):
+    queries: list[SearchQuery]
+    year_from: int | None = None
+    year_to: int | None = None
+    include_types: list[str] = []
+    exclude_types: list[str] = []
+    concept_groups: list[list[str]] = []
+
+
+@app.post("/search", dependencies=[Depends(auth)])
+async def search(body: SearchIn):
+    async def one(q: SearchQuery):
+        if q.library not in LIBRARIES:
+            raise HTTPException(400, f"Unknown library {q.library}")
+        c = LIBRARIES[q.library]()
+        try:
+            return await c.search(q)
+        finally:
+            await c.close()
+    results = await asyncio.gather(*[one(q) for q in body.queries], return_exceptions=True)
+    ok = [r for r in results if not isinstance(r, Exception)]
+    failed = [f"{q.library}: {r}" for q, r in zip(body.queries, results) if isinstance(r, Exception)]
+    merged, removed = dedupe([rec for r in ok for rec in r.records])
+    kept, why = apply_filters(merged, year_from=body.year_from, year_to=body.year_to,
+                              include_types=body.include_types, exclude_types=body.exclude_types)
+    inc = border = exc = None
+    if body.concept_groups:
+        inc, border, exc = rule_screen(kept, body.concept_groups)
+    return {"log": search_log(ok, len(merged), removed, why), "failed": failed, "records": [r.model_dump() for r in kept],
+            "screen": None if inc is None else {"include": [r.key() for r in inc], "borderline": [r.key() for r in border],
+                                                "exclude": [r.key() for r in exc]}}
+
+
+class CiteIn(BaseModel):
+    records: list[Record]
+    style: str = "AMA"
+
+
+@app.post("/cite", dependencies=[Depends(auth)])
+def cite(body: CiteIn):
+    try:
+        return {"style": body.style, "refs": [{"key": r.key(), "runs": citations.format_ref(r, body.style),
+                                               "text": citations.plain(citations.format_ref(r, body.style))} for r in body.records]}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class CheckIn(BaseModel):
+    text: str
+    sources: dict[str, str] = {}  # claim key -> source passage
+    claims: list[dict] = []  # [{"text": ..., "source_key": ...}]
+    known_abbreviations: list[str] = []
+    product_terms: list[str] = []
+    approved: list[str] = []
+    conditions: list[str] = []
+
+
+@app.post("/check", dependencies=[Depends(auth)])
+def check(body: CheckIn):
+    f = checks.wording(body.text) + checks.abbreviations(body.text, set(body.known_abbreviations))
+    for cl in body.claims:
+        f += checks.check_claim(cl.get("text", ""), body.sources.get(cl.get("source_key", ""), ""))
+    if body.product_terms:
+        f += checks.off_label(body.text, body.product_terms, body.approved, body.conditions)
+    return {"findings": [x.__dict__ for x in f]}
+
+
+class PoolIn(BaseModel):
+    effects: list[dict]  # [{"label","estimate","lower","upper"}]
+    ratio: bool = True
+
+
+@app.post("/stats/pool", dependencies=[Depends(auth)])
+def pool(body: PoolIn):
+    eff = [stats.Effect(e["label"], float(e["estimate"]), float(e["lower"]), float(e["upper"]), body.ratio) for e in body.effects]
+    return {"pooled": stats.pool_fixed(eff), "forest": stats.forest_rows(eff)}
+
+
+@app.post("/export/pptx", dependencies=[Depends(auth)])
+def export_pptx(deck: Deck):
+    data = build_pptx(deck)
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition": 'attachment; filename="deck.pptx"'})
+
+
+@app.post("/export/pdf", dependencies=[Depends(auth)])
+def export_pdf(deck: Deck):
+    try:
+        data = pptx_to_pdf(build_pptx(deck))
+    except PdfError as e:
+        raise HTTPException(503, str(e))
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="deck.pdf"'})
+
+
+@app.post("/pdf/read", dependencies=[Depends(auth)])
+async def pdf_read(file: UploadFile = File(...)):
+    data = await file.read()
+    out = read_pdf(data)
+    out["tables"] = read_tables(data)
+    return out
+
+
+class LlmIn(BaseModel):
+    task: str
+    messages: list[dict[str, Any]]
+    json_mode: bool = False
+    confidential: bool = False
+    routes: dict[str, str] = {}
+    limit_usd: float | None = None
+
+
+@app.post("/llm/run", dependencies=[Depends(auth)])
+async def llm_run(body: LlmIn):
+    if body.task not in TASKS:
+        raise HTTPException(400, f"Unknown task {body.task}")
+    r = Router(body.routes, budget=Budget(body.limit_usd or get_settings().max_spend_per_run_usd))
+    try:
+        res = await r.run(body.task, body.messages, json_mode=body.json_mode, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {**res, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+@app.get("/llm/routes")
+def routes():
+    from .llm.models import MODELS
+    return {"tasks": {k: {"label": t.label, "default": MODELS[t.default].id, "allowed": [MODELS[a].id for a in t.allowed],
+                          "free_models_allowed": not t.quality_critical} for k, t in TASKS.items()}}
