@@ -288,7 +288,16 @@ async def ai_diagram(body: DiagramIn):
 
 @app.get("/llm/routes")
 def routes():
-    from .llm.models import MODELS
-    m = lambda k: {"key": k, "id": MODELS[k].id, "free": MODELS[k].free}
-    return {"tasks": {k: {"label": t.label, "default": m(t.default), "allowed": [m(a) for a in t.allowed],
+    """Models a person may pick for each task, with a readable name and a rough cost for one run."""
+    from .llm.models import MODELS, display_name
+    usage = {"terms": (3000, 1500), "screen": (20000, 3000), "figs": (3000, 800), "small": (1500, 400), "chat": (2000, 1000),
+             "plan": (8000, 3000), "extract": (15000, 2000), "write": (3000, 1200), "review": (30000, 4000), "web": (2000, 1500),
+             "diagram": (1500, 8000), "image": (0, 0)}
+
+    def m(k, task):
+        x = MODELS[k]
+        tin, tout = usage.get(task, (3000, 1000))
+        est = x.per_image if x.kind == "image" else (tin * x.in_per_m + tout * x.out_per_m) / 1e6
+        return {"key": k, "id": x.id, "name": display_name(k), "free": x.free, "est_usd": round(est, 4), "note": x.note}
+    return {"tasks": {k: {"label": t.label, "default": m(t.default, k), "allowed": [m(a, k) for a in t.allowed],
                           "free_models_allowed": not t.quality_critical} for k, t in TASKS.items()}}

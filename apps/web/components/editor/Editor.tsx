@@ -7,6 +7,8 @@ import {
 } from "@/lib/deck";
 import * as A from "@/app/(app)/p/[id]/slides/actions";
 import { Grid } from "./Grid";
+import { ModelSelect } from "@/components/ModelSelect";
+import type { ModelChoices } from "@/lib/models";
 
 export type Rec = { key: string; title: string; first: string; year: string; journal: string };
 export type Cmt = { id: string; slide_id: string; body: string; resolved: boolean; created_at: string; mine: boolean };
@@ -20,7 +22,7 @@ const ensureIds = (d: Deck): Deck => ({ ...d, slides: d.slides.map((s) => (s.id 
 
 export function Editor(props: {
   deckId: string; initial: Deck; updatedAt: string; version: number; records: Rec[]; comments: Cmt[];
-  versions: Ver[]; approvals: Appr[]; perms: Perms; start: number;
+  versions: Ver[]; approvals: Appr[]; perms: Perms; start: number; models?: ModelChoices | null; confidential?: boolean;
 }) {
   const { deckId, perms } = props;
   const [deck, setDeck] = useState<Deck>(() => ensureIds({ ...props.initial, cite_style: props.initial.cite_style ?? "AMA" }));
@@ -34,6 +36,8 @@ export function Editor(props: {
   const [approvals, setApprovals] = useState(props.approvals);
   const [comments, setComments] = useState(props.comments);
   const [present, setPresent] = useState(false);
+  const [pick, setPick] = useState<Record<string, string>>({});
+  const mp = { choices: props.models ?? null, confidential: props.confidential ?? true, pick, setPick };
   const hist = useRef<{ past: string[]; future: string[] }>({ past: [], future: [] });
   const base = useRef(props.updatedAt);
   const field = useRef<{ path: (string | number)[]; el: HTMLElement; range?: Range } | null>(null);
@@ -194,10 +198,10 @@ export function Editor(props: {
             dup={dupSlide} move={moveSlide} del={delSlide} />}
           {tab === "insert" && <Insert addSlide={addSlide} addBlock={addBlock} perms={perms} setMsg={setMsg} />}
           {tab === "block" && <BlockPanel b={block} i={sel} set={(f) => sel != null && setBlock(sel, f)} move={moveBlock} del={delBlock} dup={dupBlock} perms={perms}
-            deckId={deckId} palette={[theme.main, theme.dark, theme.accent]} setMsg={setMsg} />}
+            deckId={deckId} palette={[theme.main, theme.dark, theme.accent]} setMsg={setMsg} mp={mp} />}
           {tab === "cite" && <Cite deck={deck} order={order} records={props.records} insert={insertCite} change={change} deckId={deckId} perms={perms} setMsg={setMsg} />}
           {tab === "ai" && <AiPanel slide={slide} block={block} deckId={deckId} perms={perms} setSlide={setSlide} addBlock={addBlock} setMsg={setMsg}
-            palette={[theme.main, theme.dark, theme.accent]} />}
+            palette={[theme.main, theme.dark, theme.accent]} mp={mp} />}
           {tab === "comments" && <Comments deckId={deckId} slideId={slide.id ?? String(cur)} all={comments} set={setComments} />}
           {tab === "review" && <Review deckId={deckId} deck={deck} go={go} perms={perms} version={version} save={save}
             versions={versions} approvals={approvals} latestFor={latestFor}
@@ -209,6 +213,12 @@ export function Editor(props: {
       {present && <Present deck={deck} start={cur} close={(i) => { setPresent(false); setCur(i); }} />}
     </>
   );
+}
+
+type MP = { choices: ModelChoices | null; confidential: boolean; pick: Record<string, string>; setPick: (f: (p: Record<string, string>) => Record<string, string>) => void };
+function Pick({ mp, task, disabled }: { mp: MP; task: string; disabled?: boolean }) {
+  return <div style={{ margin: "6px 0" }}><ModelSelect choices={mp.choices} task={task} confidential={mp.confidential} disabled={disabled}
+    value={mp.pick[task] ?? ""} onChange={(k) => mp.setPick((p) => ({ ...p, [task]: k }))} /></div>;
 }
 
 // ---------------- Design
@@ -301,9 +311,9 @@ function Insert({ addSlide, addBlock, perms, setMsg }: { addSlide: (k: string) =
 }
 
 // ---------------- Selected block
-function BlockPanel({ b, i, set, move, del, dup, perms, deckId, palette, setMsg }: {
+function BlockPanel({ b, i, set, move, del, dup, perms, deckId, palette, setMsg, mp }: {
   b?: Block; i: number | null; set: (f: (b: Block) => Block) => void; move: (d: -1 | 1) => void; del: () => void; dup: () => void; perms: Perms;
-  deckId: string; palette: string[]; setMsg: (m: string) => void;
+  deckId: string; palette: string[]; setMsg: (m: string) => void; mp: MP;
 }) {
   const [ask, setAsk] = useState(""); const [busy, setBusy] = useState(false);
   if (!b || i == null) return <p className="tip">Click a block on the slide to change its style, data or order.</p>;
@@ -369,10 +379,11 @@ function BlockPanel({ b, i, set, move, del, dup, perms, deckId, palette, setMsg 
         {b.ai && b.image?.startsWith("data:image/svg") && perms.agents && <>
           <h5>Change this AI diagram</h5>
           <textarea rows={2} value={ask} disabled={dis || busy} onChange={(e) => setAsk(e.target.value)} placeholder="Make the arrows coral and add a label for SGLT2" />
+          <Pick mp={mp} task="diagram" disabled={dis || busy} />
           <button className="sm pri" style={{ marginTop: 6 }} disabled={dis || busy || !ask.trim()} onClick={async () => {
             setBusy(true);
             const svg = decodeSvg(b.image!);
-            const r = await A.aiDiagram(deckId, ask, palette, svg);
+            const r = await A.aiDiagram(deckId, ask, palette, svg, mp.pick.diagram ?? "");
             setBusy(false);
             if (!r.ok) { setMsg(r.error); return; }
             const url = encodeSvg(r.data.svg); const png = await svgToPng(url);
@@ -439,8 +450,8 @@ function Cite({ deck, order, records, insert, change, deckId, perms, setMsg }: {
 }
 
 // ---------------- AI
-function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, palette }: {
-  slide: Slide; block?: Block; deckId: string; perms: Perms; setSlide: (f: (s: Slide) => Slide) => void; addBlock: (b: Block) => void; setMsg: (m: string) => void; palette: string[];
+function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, palette, mp }: {
+  slide: Slide; block?: Block; deckId: string; perms: Perms; setSlide: (f: (s: Slide) => Slide) => void; addBlock: (b: Block) => void; setMsg: (m: string) => void; palette: string[]; mp: MP;
 }) {
   const [ins, setIns] = useState(""); const [busy, setBusy] = useState<string>(""); const [note, setNote] = useState("");
   const [vt, setVt] = useState(""); const [vk, setVk] = useState("tiles"); const [dp, setDp] = useState("");
@@ -449,7 +460,7 @@ function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, pale
   const editSlide = async (instruction: string) => {
     const parts = slideTexts(slide); if (!parts.length) return;
     setBusy("edit"); setNote("");
-    const r = await A.aiSlideEdit(deckId, parts.map((p) => p.text), instruction);
+    const r = await A.aiSlideEdit(deckId, parts.map((p) => p.text), instruction, mp.pick.write ?? "");
     setBusy("");
     if (!r.ok) { setMsg(r.error); return; }
     setSlide((s) => r.data.texts.reduce((acc, t, k) => setPath(acc, parts[k].path, t), s));
@@ -459,6 +470,7 @@ function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, pale
   return (
     <div>
       <h5>Change this slide</h5>
+      <Pick mp={mp} task="write" disabled={!can} />
       <div className="wrapb">{["Make it shorter", "Simpler, for patients", "More scientific, for HCPs", "Fix wording for medical review", "Make the headline the key message"].map((t) => (
         <button key={t} className="sm" disabled={!can} onClick={() => editSlide(t)}>{t}</button>))}</div>
       <textarea rows={2} style={{ marginTop: 8 }} value={ins} disabled={!can} onChange={(e) => setIns(e.target.value)} placeholder="Or say what to change" />
@@ -466,20 +478,22 @@ function AiPanel({ slide, block, deckId, perms, setSlide, addBlock, setMsg, pale
       {note && <p className="tip">{note}</p>}
       <p className="tip">Keeps every citation and number. If the model adds a number that isn't on the slide, the answer is rejected and a stronger model tries.</p>
       <h5>Text to infographic</h5>
+      <Pick mp={mp} task="chat" disabled={!can} />
       <textarea rows={3} value={vt} disabled={!can} onChange={(e) => setVt(e.target.value)} placeholder={blockText ? "Uses the selected block's text, or paste other text" : "Paste the text to turn into a visual"} />
       <div className="row2" style={{ marginTop: 6 }}>
         <select value={vk} onChange={(e) => setVk(e.target.value)} disabled={!can}><option value="tiles">Icons</option><option value="kpi">Numbers</option><option value="steps">Steps</option></select>
         <button className="sm pri" disabled={!can || !(vt.trim() || blockText)} onClick={async () => {
-          setBusy("vis"); const r = await A.aiVisual(deckId, vt.trim() || blockText, vk); setBusy("");
+          setBusy("vis"); const r = await A.aiVisual(deckId, vt.trim() || blockText, vk, mp.pick.chat ?? ""); setBusy("");
           if (!r.ok) { setMsg(r.error); return; }
           addBlock({ type: "info", kind: vk, title: r.data.title, items: r.data.items }); setVt("");
           setMsg(`Infographic added with ${r.data.model}. Every number in it comes from the text.`);
         }}>{busy === "vis" ? "Making…" : "Make it"}</button>
       </div>
       <h5>AI diagram</h5>
+      <Pick mp={mp} task="diagram" disabled={!can} />
       <textarea rows={2} value={dp} disabled={!can} onChange={(e) => setDp(e.target.value)} placeholder="SGLT2 inhibitor mechanism in the proximal tubule" />
       <button className="sm pri" style={{ marginTop: 6 }} disabled={!can || !dp.trim()} onClick={async () => {
-        setBusy("dia"); const r = await A.aiDiagram(deckId, dp, palette); setBusy("");
+        setBusy("dia"); const r = await A.aiDiagram(deckId, dp, palette, undefined, mp.pick.diagram ?? ""); setBusy("");
         if (!r.ok) { setMsg(r.error); return; }
         const url = encodeSvg(r.data.svg);
         addBlock({ type: "image", image: url, png: await svgToPng(url), caption: "AI-generated diagram, illustrative only", ai: true, prompt: dp }); setDp("");

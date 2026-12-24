@@ -4,7 +4,7 @@ import { engine } from "@/lib/engine";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
-type M = { key: string; id: string; free: boolean };
+type M = { key: string; id: string; name?: string; free: boolean; est_usd?: number };
 type Routes = { tasks: Record<string, { label: string; default: M; allowed: M[]; free_models_allowed: boolean }> };
 
 export default async function Models() {
@@ -33,15 +33,15 @@ export default async function Models() {
 
   return (
     <>
-      <div className="head"><div><h2>Models and credits</h2><span className="note">Python does every exact step. Models run through your OpenRouter key on the engine server.</span></div></div>
+      <div className="head"><div><h2>Models and credits</h2><span className="note">These are your organisation&apos;s defaults. Anyone who can run AI can pick another allowed model at each AI button; free models never appear for confidential projects.</span></div></div>
       {err ? <div className="pend">The engine isn&apos;t reachable yet: {err}</div> : (
         <form action={save} className="box rt">
           {Object.entries(routes!.tasks).map(([k, t]) => (
             <div className="mcard" key={k}>
               <div><b>{t.label}</b><div className="note">{t.free_models_allowed ? "Free models allowed for public data" : "Quality-critical: Claude only"}</div></div>
               <select name={k} defaultValue={chosen[k] ?? ""} aria-label={`Model for ${t.label}`}>
-                <option value="">Default: {t.default.id}</option>
-                {t.allowed.map((m) => <option key={m.key} value={m.key}>{m.id}{m.free ? " (free)" : ""}</option>)}
+                <option value="">Recommended: {t.default.name ?? t.default.id}</option>
+                {t.allowed.map((m) => <option key={m.key} value={m.key}>{m.name ?? m.id} · {m.free ? "free" : `about $${(m.est_usd ?? 0).toFixed(2)} a run`}</option>)}
               </select>
             </div>
           ))}

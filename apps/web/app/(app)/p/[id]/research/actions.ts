@@ -8,25 +8,28 @@ import { supabaseServer } from "@/lib/supabase/server";
 type Plan = { concepts: { name: string; terms: string[]; mesh?: string[] }[]; pubmed: string; europepmc?: string; ctgov?: string;
   include_types?: string[]; years?: (number | null)[]; questions?: string[] };
 
-async function routing(orgId: string) {
+/** The organisation's model defaults, with the person's pick for this run on top. The engine ignores a pick that the task doesn't allow. */
+async function routing(orgId: string, pick: Record<string, string> = {}) {
   const sb = await supabaseServer();
   const { data } = await sb.from("model_settings").select("routes,limit_per_run_usd").eq("org_id", orgId).maybeSingle();
-  return { routes: (data?.routes ?? {}) as Record<string, string>, limit_usd: Number(data?.limit_per_run_usd ?? 5) };
+  const routes = { ...((data?.routes ?? {}) as Record<string, string>) };
+  for (const [k, v] of Object.entries(pick)) if (/^[a-z0-9-]{1,40}$/.test(v)) routes[k] = v;
+  return { routes, limit_usd: Number(data?.limit_per_run_usd ?? 5) };
 }
 
-export async function makePlan(id: string) {
+export async function makePlan(id: string, fd: FormData) {
   let err = "";
-  try { await makePlanInner(id); } catch (e) { err = e instanceof Error ? e.message : String(e); }
+  try { await makePlanInner(id, String(fd.get("model") ?? "")); } catch (e) { err = e instanceof Error ? e.message : String(e); }
   redirect(`/p/${id}/research${err ? `?err=${encodeURIComponent(err.slice(0, 400))}` : ""}`);
 }
 
-async function makePlanInner(id: string) {
+async function makePlanInner(id: string, model: string) {
   const c = await getCtx();
   if (!c.can("agents")) throw new Error("Your role can't run agents.");
   const sb = await supabaseServer();
   const { data: p } = await sb.from("projects").select("brief,confidential").eq("id", id).single();
   const r = await engine<{ plan: Plan; calls: { task: string; model: string; cost_usd: number; ok: boolean }[] }>(
-    "/research/plan", { brief: p?.brief ?? {}, confidential: p?.confidential ?? true, ...(await routing(c.org.id)) });
+    "/research/plan", { brief: p?.brief ?? {}, confidential: p?.confidential ?? true, ...(await routing(c.org.id, { terms: model })) });
   await sb.from("projects").update({ brief: { ...(p?.brief ?? {}), plan: r.plan }, status: "Research" }).eq("id", id);
   await sb.rpc("log_model_calls", { p_project: id, p_calls: r.calls });
   revalidatePath(`/p/${id}/research`);

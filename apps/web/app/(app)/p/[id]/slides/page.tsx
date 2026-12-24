@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { Editor, type Appr, type Cmt, type Rec, type Ver } from "@/components/editor/Editor";
 import { starterDeck, type Deck } from "@/lib/deck";
+import { modelChoices } from "@/lib/models";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -13,7 +14,7 @@ export default async function Slides({ params, searchParams }: { params: Promise
   const c = await getCtx();
   const sb = await supabaseServer();
   const [{ data: p }, { data: d }] = await Promise.all([
-    sb.from("projects").select("name,brief").eq("id", id).single(),
+    sb.from("projects").select("name,brief,confidential").eq("id", id).single(),
     sb.from("decks").select("id,spec,version,updated_at").eq("project_id", id).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
@@ -38,6 +39,7 @@ export default async function Slides({ params, searchParams }: { params: Promise
     sb.from("deck_versions").select("version,note,created_at").eq("deck_id", d.id).order("version", { ascending: false }).limit(30),
     sb.from("approvals").select("version,step,decision,note,approval_code,at").eq("deck_id", d.id).order("at", { ascending: false }).limit(50),
   ]);
+  const models = c.can("agents") ? await modelChoices(c.org.id) : null;
   const records: Rec[] = (recs ?? []).map((r) => {
     const x = r.data as { title?: string; authors?: { family?: string }[]; year?: number | string; journal?: string };
     const a = x.authors?.[0];
@@ -47,7 +49,7 @@ export default async function Slides({ params, searchParams }: { params: Promise
 
   return (
     <Editor key={d.id} deckId={d.id} initial={d.spec as Deck} updatedAt={d.updated_at ?? ""} version={d.version} start={start}
-      records={records} comments={comments} versions={(vs ?? []) as Ver[]} approvals={(ap ?? []) as Appr[]}
+      records={records} comments={comments} models={models} confidential={p?.confidential ?? true} versions={(vs ?? []) as Ver[]} approvals={(ap ?? []) as Appr[]}
       perms={{ edit: c.can("edit"), agents: c.can("agents"), export: c.can("export"), med: c.can("approveMed"), mlr: c.can("approveMlr") }} />
   );
 }

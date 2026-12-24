@@ -35,3 +35,13 @@ MODELS: dict[str, Model] = {m.key: m for m in [
 ]}
 # Claude models also read images, so they can stand in for the free vision model on confidential pages.
 VISION_CAPABLE = {"nemo-vl-free", "haiku", "sonnet", "opus"}
+
+
+NAMES = {"glm-free": "GLM 5.3", "nemo-ultra-free": "Nemotron 3 Ultra", "nemo-light-free": "Nemotron 3.5 Lightning",
+         "nemo-vl-free": "Nemotron 3.5 Vision", "rerank-free": "Nemotron Rerank", "haiku": "Claude Haiku 5.5",
+         "sonnet": "Claude Sonnet 5.6", "opus": "Claude Opus 5.6", "sonar": "Perplexity Sonar", "sonar-pro": "Perplexity Sonar Pro",
+         "muse": "Muse Image 2", "recraft": "Recraft 4.1 Flash", "nano": "Gemini 3.1 Flash Image"}
+
+
+def display_name(key: str) -> str:
+    return NAMES.get(key, MODELS[key].id if key in MODELS else key)

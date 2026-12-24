@@ -1,3 +1,5 @@
+import { ModelSelect } from "@/components/ModelSelect";
+import { modelChoices } from "@/lib/models";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { makePlan, runSearch } from "./actions";
@@ -11,12 +13,13 @@ export default async function Research({ params, searchParams }: { params: Promi
   const c = await getCtx();
   const sb = await supabaseServer();
   const [{ data: p }, { data: searches }, { count }] = await Promise.all([
-    sb.from("projects").select("brief").eq("id", id).single(),
+    sb.from("projects").select("brief,confidential").eq("id", id).single(),
     sb.from("searches").select("library,query,total,retrieved,ran_at").eq("project_id", id).order("ran_at", { ascending: false }).limit(20),
     sb.from("records").select("id", { count: "exact", head: true }).eq("project_id", id),
   ]);
   const plan = (p?.brief as { plan?: { concepts: { name: string; terms: string[]; mesh?: string[] }[]; pubmed: string; europepmc?: string; ctgov?: string; questions?: string[]; years?: number[] } })?.plan;
   const can = c.can("agents");
+  const choices = can ? await modelChoices(c.org.id) : null;
   return (
     <>
     {err && <div className="box" role="alert" style={{ borderLeft: "4px solid var(--coral)", marginBottom: 14 }}><b>That didn&apos;t work.</b> <span>{err}</span></div>}
@@ -26,7 +29,10 @@ export default async function Research({ params, searchParams }: { params: Promi
         <div className="box">
           <h3>1. Search plan</h3>
           <p className="note" style={{ marginTop: -6 }}>Claude turns the brief into concepts, MeSH terms and one query per library. You can edit each query before it runs.</p>
-          <form action={makePlan.bind(null, id)}><button className={plan ? "sm" : "pri"} disabled={!can}>{plan ? "Make a new plan" : "Make the search plan"}</button></form>
+          <form action={makePlan.bind(null, id)} style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
+            <div style={{ minWidth: 260 }}><ModelSelect choices={choices} task="terms" confidential={p?.confidential ?? true} /></div>
+            <button className={plan ? "sm" : "pri"} disabled={!can}>{plan ? "Make a new plan" : "Make the search plan"}</button>
+          </form>
           {plan && (
             <>
               <h4 style={{ margin: "14px 0 6px" }}>Evidence questions</h4>

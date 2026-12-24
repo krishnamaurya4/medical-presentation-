@@ -17,10 +17,12 @@ async function deckRow(deckId: string) {
   return { sb, d: data, confidential: p?.confidential ?? true };
 }
 
-async function routing(orgId: string) {
+async function routing(orgId: string, pick: Record<string, string> = {}) {
   const sb = await supabaseServer();
   const { data } = await sb.from("model_settings").select("routes,limit_per_run_usd").eq("org_id", orgId).maybeSingle();
-  return { routes: (data?.routes ?? {}) as Record<string, string>, limit_usd: Number(data?.limit_per_run_usd ?? 5) };
+  const routes = { ...((data?.routes ?? {}) as Record<string, string>) };
+  for (const [k, v] of Object.entries(pick)) if (v && /^[a-z0-9-]{1,40}$/.test(v)) routes[k] = v;
+  return { routes, limit_usd: Number(data?.limit_per_run_usd ?? 5) };
 }
 
 async function logCalls(projectId: string, calls: Call[]) {
@@ -100,25 +102,25 @@ export async function decide(deckId: string, version: number, step: "medical" | 
   } catch (e) { return fail(e); }
 }
 
-async function ai<T>(deckId: string, path: string, body: Record<string, unknown>): Promise<Ok<T & { model: string; spent_usd: number }>> {
+async function ai<T>(deckId: string, path: string, body: Record<string, unknown>, pick: Record<string, string> = {}): Promise<Ok<T & { model: string; spent_usd: number }>> {
   try {
     const c = await getCtx();
     if (!c.can("agents")) return { ok: false, error: "Your role can't use the AI tools." };
     const { d, confidential } = await deckRow(deckId);
-    const r = await engine<T & { model: string; spent_usd: number; calls: Call[] }>(path, { brief: {}, confidential, ...(await routing(c.org.id)), ...body });
+    const r = await engine<T & { model: string; spent_usd: number; calls: Call[] }>(path, { brief: {}, confidential, ...(await routing(c.org.id, pick)), ...body });
     await logCalls(d.project_id, r.calls);
     return { ok: true, data: r };
   } catch (e) { return fail(e); }
 }
 
-export async function aiSlideEdit(deckId: string, texts: string[], instruction: string) {
-  return ai<{ texts: string[]; note: string }>(deckId, "/ai/slide-edit", { texts, instruction: instruction.slice(0, 600) });
+export async function aiSlideEdit(deckId: string, texts: string[], instruction: string, model = "") {
+  return ai<{ texts: string[]; note: string }>(deckId, "/ai/slide-edit", { texts, instruction: instruction.slice(0, 600) }, { write: model });
 }
-export async function aiVisual(deckId: string, text: string, kind: string) {
-  return ai<{ title: string; items: { t: string; d: string; v: string; icon: string }[] }>(deckId, "/ai/visual", { text: text.slice(0, 8000), kind });
+export async function aiVisual(deckId: string, text: string, kind: string, model = "") {
+  return ai<{ title: string; items: { t: string; d: string; v: string; icon: string }[] }>(deckId, "/ai/visual", { text: text.slice(0, 8000), kind }, { chat: model });
 }
-export async function aiDiagram(deckId: string, prompt: string, palette: string[], editOf?: string) {
-  return ai<{ svg: string }>(deckId, "/ai/diagram", { prompt: prompt.slice(0, 1000), palette, edit_of: editOf ?? null });
+export async function aiDiagram(deckId: string, prompt: string, palette: string[], editOf?: string, model = "") {
+  return ai<{ svg: string }>(deckId, "/ai/diagram", { prompt: prompt.slice(0, 1000), palette, edit_of: editOf ?? null }, { diagram: model });
 }
 
 /** Text of each cited source: its abstract and accepted passages. Used to check numbers on the slides. */
