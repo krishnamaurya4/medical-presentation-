@@ -286,13 +286,58 @@ async def ai_diagram(body: DiagramIn):
     return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
 
 
+class McpTestIn(BaseModel):
+    name: str
+    url: str
+    header: str = "Authorization"
+    secret: str = ""
+
+
+@app.post("/mcp/test", dependencies=[Depends(auth)])
+async def mcp_test(body: McpTestIn):
+    """Connect to a library's MCP server and list its tools, so an admin can check the connection."""
+    from .mcp_client import McpClient, McpError
+    try:
+        c = McpClient(body.name, body.url, {body.header or "Authorization": body.secret})
+        try:
+            info = await c.start()
+            tools = await c.tools()
+        finally:
+            await c.close()
+    except McpError as e:
+        raise HTTPException(400, str(e))
+    return {"server": (info.get("serverInfo") or {}).get("name", ""), "tools": [{"name": t.get("name"), "description": (t.get("description") or "")[:200]} for t in tools]}
+
+
+class ExploreIn(PlanIn):
+    connections: list[dict] = []  # [{"name","url","header","secret"}], sent by the web app's server only
+    builtins: list[str] = ["search_pubmed", "search_europepmc", "search_ctgov"]
+    concept_groups: list[list[str]] = []
+
+
+@app.post("/research/explore", dependencies=[Depends(auth)])
+async def research_explore(body: ExploreIn):
+    from .agent.explore import explore
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await explore(r, body.brief, connections=body.connections, builtins=body.builtins, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    recs = [Record(**x) for x in out["records"]]
+    screen = None
+    if body.concept_groups:
+        inc, border, exc = rule_screen(recs, body.concept_groups)
+        screen = {"include": [x.key() for x in inc], "borderline": [x.key() for x in border], "exclude": [x.key() for x in exc]}
+    return {**out, "screen": screen, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
 @app.get("/llm/routes")
 def routes():
     """Models a person may pick for each task, with a readable name and a rough cost for one run."""
     from .llm.models import MODELS, display_name
     usage = {"terms": (3000, 1500), "screen": (20000, 3000), "figs": (3000, 800), "small": (1500, 400), "chat": (2000, 1000),
              "plan": (8000, 3000), "extract": (15000, 2000), "write": (3000, 1200), "review": (30000, 4000), "web": (2000, 1500),
-             "diagram": (1500, 8000), "image": (0, 0)}
+             "diagram": (1500, 8000), "image": (0, 0), "explore": (60000, 6000)}
 
     def m(k, task):
         x = MODELS[k]

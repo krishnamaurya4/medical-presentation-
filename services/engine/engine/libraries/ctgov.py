@@ -45,3 +45,9 @@ class ClinicalTrialsGov(LibraryClient):
             if not token:
                 break
         return SearchResult(library=self.name, query=q.query, total=total, records=records[: q.max_results], url=f"{BASE}/studies")
+
+    async def by_nct(self, nct: str) -> Record | None:
+        try:
+            return parse_study((await self._get(f"{BASE}/studies/{nct.upper()}", {"format": "json"})).json())
+        except Exception:
+            return None

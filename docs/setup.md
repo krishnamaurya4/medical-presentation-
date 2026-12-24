@@ -3,7 +3,7 @@
 ## 1. Supabase
 1. Create a project. Copy the project URL and the publishable key (Settings > API keys). The web app needs no
    service-role key.
-2. Run the five files in `supabase/migrations` in date order: with the CLI (`supabase link`, then `supabase db push`),
+2. Run the six files in `supabase/migrations` in date order: with the CLI (`supabase link`, then `supabase db push`),
    or by pasting each one into the SQL editor, oldest first.
 3. Create storage buckets: `brand`, `templates`, `uploads`, `exports` (all private).
 4. Turn on email sign-in, and later single sign-on for enterprise customers.

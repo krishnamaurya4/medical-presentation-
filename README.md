@@ -15,6 +15,14 @@ through medical and MLR review before export.
 | Database schema with row-level security for organisations, renamable roles, projects, evidence, decks, versions, approvals and share links | `supabase/migrations` | First version, tested on Postgres 16 |
 | Web app (Next.js 16 on Vercel): sign-in, organisation setup, projects with folders and filters, brief, research plan and searches, search log, evidence screen, full slide editor (text in place with linked citations, themes and fonts, tables, native charts, infographics, steps, evidence cards, forest plots, images, AI slide changes, text to infographic, AI diagrams, comments, versions, medical and MLR approval, deck checks, present mode), PowerPoint/PDF export with formatted references, model settings | `apps/web` | Builds; editor tested in a simulated browser |
 
+## Libraries and the explore agent
+
+The main search calls each library's own API from Python: exact, logged and repeatable. Admins can also connect
+other libraries that offer an MCP server (Settings > Libraries); keys go to Supabase Vault. On the Research tab an
+optional explore agent (Claude, through OpenRouter tool calling) searches the built-in and connected libraries,
+follows leads, and proposes sources. The engine keeps only sources it can find in PubMed, Crossref or
+ClinicalTrials.gov, and every tool call goes into the search log.
+
 ## How models are used
 
 Python does every step that code can do exactly: library searches through their own APIs, de-duplication and
@@ -51,7 +59,7 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 
 ## Database
 
-Apply the five files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
+Apply the six files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
 editor of a new project, oldest first. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
 

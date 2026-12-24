@@ -39,6 +39,7 @@ TASKS: dict[str, Task] = {t.key: t for t in [
     Task("extract", "Evidence extraction", "sonnet", ("sonnet", "opus"), True, ("opus",)),
     Task("write", "Medical writing", "sonnet", ("sonnet", "opus"), True, ("opus",)),
     Task("review", "Medical and regulatory review", "opus", ("opus", "sonnet"), True, ("sonnet",)),
+    Task("explore", "Explore agent across connected libraries", "sonnet", ("sonnet", "opus"), True, ("opus",)),
     Task("web", "Web search for new or grey sources", "sonar", ("sonar", "sonar-pro"), True, ("sonar-pro",)),
     Task("diagram", "Diagrams and infographics as SVG", "sonnet", ("sonnet", "glm-free", "haiku"), False, ("sonnet",)),
     Task("image", "Illustrations and image edits", "muse", ("muse", "recraft", "nano"), False, ("nano",)),
