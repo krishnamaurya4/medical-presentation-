@@ -21,7 +21,7 @@ export async function makePlan(id: string) {
   const r = await engine<{ plan: Plan; calls: { task: string; model: string; cost_usd: number; ok: boolean }[] }>(
     "/research/plan", { brief: p?.brief ?? {}, confidential: p?.confidential ?? true, ...(await routing(c.org.id)) });
   await sb.from("projects").update({ brief: { ...(p?.brief ?? {}), plan: r.plan }, status: "Research" }).eq("id", id);
-  await sb.from("model_calls").insert(r.calls.map((x) => ({ org_id: c.org.id, project_id: id, task: x.task, model: x.model, cost_usd: x.cost_usd, ok: x.ok })));
+  await sb.rpc("log_model_calls", { p_project: id, p_calls: r.calls });
   revalidatePath(`/p/${id}/research`);
 }
 

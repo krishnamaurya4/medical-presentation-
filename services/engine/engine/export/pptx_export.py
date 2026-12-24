@@ -226,7 +226,7 @@ def b_chart(c, sl, b: Block, x, y, w, h, dark):
     pie = b.kind in ("pie", "donut")
     for s in (b.series[:1] if pie else b.series):
         cd.add_series(s.name, [float(v) for v in s.values])
-    gf = sl.shapes.add_chart(CHART_TYPES[b.kind], Inches(x), Inches(y), Inches(w), Inches(h), cd)
+    gf = sl.shapes.add_chart(CHART_TYPES.get(b.kind, CHART_TYPES["column"]), Inches(x), Inches(y), Inches(w), Inches(h), cd)
     ch = gf.chart
     ch.font.size = Pt(11)
     ch.font.name = t.body_font
@@ -289,6 +289,34 @@ def b_steps(c, sl, b: Block, x, y, w, h, dark):
             add_text(c, sl, cx, y + 1.35, cw, max(0.5, h - 1.4), [it["detail"]], size=12.5, color="#c9d6d5" if dark else "#46595a")
 
 
+def b_info(c, sl, b: Block, x, y, w, h, dark):
+    """Infographic tiles: value, heading and detail, in the theme colours. Editable text boxes on rounded cards."""
+    t = c.t
+    if b.kind == "steps":
+        return b_steps(c, sl, Block(type="steps", items=[{"title": i.get("t", ""), "detail": i.get("d", "")} for i in b.items if isinstance(i, dict)]), x, y, w, h, dark)
+    items = [i for i in b.items if isinstance(i, dict)] or [{"t": str(i)} for i in b.items]
+    n = max(1, len(items))
+    top = y
+    if b.title:
+        add_text(c, sl, x, y, w, 0.45, [b.title], size=15, bold=True, color="#ffffff" if dark else t.dark)
+        top += 0.55
+    gap = 0.25
+    cw, ch = (w - gap * (n - 1)) / n, h - (top - y)
+    kpi = b.kind == "kpi"
+    for i, it in enumerate(items):
+        cx = x + i * (cw + gap)
+        fill = mix(t.main if i % 2 == 0 else t.accent, "#ffffff", 0.89)
+        box(sl, cx, top, cw, ch, fill)
+        yy = top + 0.25
+        if it.get("v"):
+            add_text(c, sl, cx + 0.2, yy, cw - 0.4, 0.9, [it["v"]], size=34 if kpi else 26, bold=True, color=t.main if i % 2 == 0 else t.accent,
+                     font=t.heading_font, align=PP_ALIGN.CENTER if kpi else PP_ALIGN.LEFT)
+            yy += 0.95
+        add_text(c, sl, cx + 0.2, yy, cw - 0.4, 0.6, [it.get("t", "")], size=15, bold=True, color=t.dark, align=PP_ALIGN.CENTER if kpi else PP_ALIGN.LEFT)
+        if it.get("d"):
+            add_text(c, sl, cx + 0.2, yy + 0.6, cw - 0.4, max(0.4, ch - (yy - top) - 0.8), [it["d"]], size=12.5, color="#46595a", align=PP_ALIGN.CENTER if kpi else PP_ALIGN.LEFT)
+
+
 def b_forest(c, sl, b: Block, x, y, w, h, dark):
     """Forest plot from rows [label, estimate, lower, upper] on a log scale, drawn with shapes."""
     t = c.t
@@ -334,13 +362,19 @@ def b_evidence(c, sl, b: Block, x, y, w, h, dark):
 def b_image(c, sl, b: Block, x, y, w, h, dark):
     data = b.image
     if data.startswith("data:"):
-        raw = base64.b64decode(data.split(",", 1)[1])
-        if "svg" in data.split(",", 1)[0]:
-            add_text(c, sl, x, y, w, h, ["[SVG image: convert to PNG before export]"], size=12, color="#7a8a8a")
-            return
-        stream = io.BytesIO(raw)
+        head, body = data.split(",", 1)
+        if "svg" in head:
+            from urllib.parse import unquote
+            from ..svg import sanitize_svg, svg_to_png
+            svg = sanitize_svg(base64.b64decode(body).decode("utf-8", "ignore") if ";base64" in head else unquote(body))
+            if not svg:
+                add_text(c, sl, x, y, w, h, ["Image could not be used safely"], size=12, color="#7a8a8a")
+                return
+            stream = io.BytesIO(svg_to_png(svg))
+        else:
+            stream = io.BytesIO(base64.b64decode(body))
     else:
-        stream = data
+        return  # only embedded images; never read paths from a request
     pic = sl.shapes.add_picture(stream, Inches(x), Inches(y))
     r = min(Inches(w) / pic.width, Inches(h - (0.3 if b.caption else 0)) / pic.height)
     pic.width, pic.height = int(pic.width * r), int(pic.height * r)
@@ -349,7 +383,7 @@ def b_image(c, sl, b: Block, x, y, w, h, dark):
         add_text(c, sl, x, y + h - 0.25, w, 0.25, [b.caption], size=9, color="#7a8a8a")
 
 
-RENDER = {"text": b_text, "bullets": b_bullets, "stat": b_stat, "table": b_table, "chart": b_chart, "steps": b_steps,
+RENDER = {"info": b_info, "text": b_text, "bullets": b_bullets, "stat": b_stat, "table": b_table, "chart": b_chart, "steps": b_steps,
           "forest": b_forest, "evidence": b_evidence, "image": b_image}
 
 
@@ -361,7 +395,7 @@ def place_blocks(c, sl, blocks: list[Block], x, y, w, h, dark):
             groups[-1].append(b)
         else:
             groups.append([b])
-    weight = {"text": 0.6, "bullets": 1.0, "stat": 1.6, "steps": 1.4}
+    weight = {"text": 0.6, "bullets": 1.0, "stat": 1.6, "steps": 1.4, "info": 1.6}
     ws = [max(weight.get(g[0].type, 2.5), 0.4 * len(g[0].items) if g[0].type == "bullets" else 0) for g in groups]
     gap = 0.25
     avail = h - gap * (len(groups) - 1)

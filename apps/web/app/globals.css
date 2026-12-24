@@ -421,3 +421,29 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 .prog{font-size:13px;color:var(--mute);display:flex;gap:8px;align-items:center}
 .prog::before{content:'';width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--b);border-radius:50%;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* editor */
+.sl .flow{flex:1;min-height:0;display:flex;flex-direction:column;gap:2cqw}
+.sl .flow>.bk,.sl .flow>.bk0{min-height:0}
+.sl .flow>.bk:has(.ch),.sl .flow>.bk0:has(.ch),.sl .flow>.bk:has(figure),.sl .flow>.bk0:has(figure),.sl .flow>.bk:has(.ig),.sl .flow>.bk0:has(.ig){flex:1}
+.sl .bk{border-radius:1cqw;outline:.15cqw dashed transparent;outline-offset:.6cqw;cursor:default}
+.sl .bk:hover{outline-color:color-mix(in srgb,#2d7af1 40%,transparent)}
+.sl .bk.on{outline:.25cqw solid #2d7af1}
+.sl .tx{outline:none;border-radius:.4cqw;cursor:text;min-width:2cqw;display:inline-block}
+.sl .tx:hover{background:color-mix(in srgb,#2d7af1 8%,transparent)}
+.sl .tx:focus{background:color-mix(in srgb,#2d7af1 12%,transparent);box-shadow:0 0 0 .2cqw color-mix(in srgb,#2d7af1 50%,transparent)}
+.sl .tx:empty::before{content:'Type here';color:#9aa9a9}
+.sl .tx sup{user-select:all}
+.sl .ig .num{font:800 2.6cqw var(--hf,'Plus Jakarta Sans');color:var(--sa)}
+.edtop{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.edtop .st{font-size:12.5px;color:var(--mute);margin-right:4px}
+.thumbs .gcell{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--line);cursor:pointer;background:none;padding:0;min-height:0;display:block;width:100%}
+.thumbs .gcell .n{position:absolute;left:4px;top:3px;z-index:2;font-size:11px;font-weight:700;background:#fffd;border-radius:5px;padding:0 5px;color:#13201f}
+.thumbs .gcell.skip{opacity:.4}
+.thumbs .gcell .sl{pointer-events:none}
+.find{display:grid;gap:6px;margin:6px 0}
+.find button{text-align:left;display:block;font-size:13px;min-height:0;padding:8px 10px;line-height:1.4;width:100%}
+.find button small{display:block;color:var(--mute);font-size:12px}
+.fd{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13.5px;margin-bottom:6px;display:grid;gap:4px}
+.fd.high{border-left:4px solid var(--coral)}.fd.medium{border-left:4px solid var(--warn)}.fd.low{border-left:4px solid var(--line)}
+.fd button{justify-self:start}
+.err{color:var(--coral);font-size:13px}

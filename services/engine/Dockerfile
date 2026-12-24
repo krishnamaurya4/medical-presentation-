@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 # LibreOffice turns the PowerPoint into a PDF that matches it exactly.
-RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-impress fonts-dejavu fonts-liberation \
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-impress libcairo2 fonts-dejavu fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .

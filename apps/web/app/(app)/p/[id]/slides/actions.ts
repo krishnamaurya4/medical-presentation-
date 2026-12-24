@@ -1,0 +1,154 @@
+"use server";
+import { engine } from "@/lib/engine";
+import type { Deck } from "@/lib/deck";
+import { getCtx } from "@/lib/org";
+import { buildReferences } from "@/lib/refs";
+import { supabaseServer } from "@/lib/supabase/server";
+
+type Call = { task: string; model: string; cost_usd: number; ok: boolean };
+type Ok<T> = { ok: true; data: T } | { ok: false; error: string };
+const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
+
+async function deckRow(deckId: string) {
+  const sb = await supabaseServer();
+  const { data } = await sb.from("decks").select("id,project_id,version,updated_at,updated_by,cite_style,projects(confidential,org_id)").eq("id", deckId).single();
+  if (!data) throw new Error("Deck not found, or your role can't open it.");
+  const p = data.projects as unknown as { confidential: boolean; org_id: string };
+  return { sb, d: data, confidential: p?.confidential ?? true };
+}
+
+async function routing(orgId: string) {
+  const sb = await supabaseServer();
+  const { data } = await sb.from("model_settings").select("routes,limit_per_run_usd").eq("org_id", orgId).maybeSingle();
+  return { routes: (data?.routes ?? {}) as Record<string, string>, limit_usd: Number(data?.limit_per_run_usd ?? 5) };
+}
+
+async function logCalls(projectId: string, calls: Call[]) {
+  if (!calls?.length) return;
+  const sb = await supabaseServer();
+  await sb.rpc("log_model_calls", { p_project: projectId, p_calls: calls });
+}
+
+/** Autosave. Refuses to overwrite a newer save by someone else, so two editors can't silently undo each other. */
+export async function saveDeck(deckId: string, spec: Deck, base: string): Promise<Ok<{ updated_at: string }>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("edit")) return { ok: false, error: "Your role can view this deck but not change it." };
+    const { sb, d } = await deckRow(deckId);
+    if (d.updated_at && base && new Date(d.updated_at) > new Date(base) && d.updated_by && d.updated_by !== c.userId)
+      return { ok: false, error: "conflict" };
+    const now = new Date().toISOString();
+    const { error } = await sb.from("decks").update({ spec, updated_by: c.userId, updated_at: now, cite_style: spec.cite_style ?? d.cite_style }).eq("id", deckId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: { updated_at: now } };
+  } catch (e) { return fail(e); }
+}
+
+export async function saveVersion(deckId: string, spec: Deck, note: string): Promise<Ok<{ version: number; updated_at: string }>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("edit")) return { ok: false, error: "Your role can't save versions." };
+    const { sb, d } = await deckRow(deckId);
+    const version = (d.version ?? 1) + 1;
+    const { error } = await sb.from("deck_versions").insert({ deck_id: deckId, version, spec, note: note.slice(0, 300), created_by: c.userId });
+    if (error) return { ok: false, error: error.message };
+    const now = new Date().toISOString();
+    await sb.from("decks").update({ spec, version, updated_by: c.userId, updated_at: now }).eq("id", deckId);
+    await sb.rpc("log_audit", { p_org: c.org.id, p_action: "deck.version", p_target: deckId, p_detail: { version, note } });
+    return { ok: true, data: { version, updated_at: now } };
+  } catch (e) { return fail(e); }
+}
+
+export async function loadVersion(deckId: string, version: number): Promise<Ok<Deck>> {
+  try {
+    const sb = await supabaseServer();
+    const { data } = await sb.from("deck_versions").select("spec").eq("deck_id", deckId).eq("version", version).single();
+    return data ? { ok: true, data: data.spec as Deck } : { ok: false, error: "That version wasn't found." };
+  } catch (e) { return fail(e); }
+}
+
+export async function addComment(deckId: string, slideId: string, body: string): Promise<Ok<{ id: string; created_at: string }>> {
+  try {
+    const c = await getCtx();
+    const sb = await supabaseServer();
+    const { data, error } = await sb.from("comments").insert({ deck_id: deckId, slide_id: slideId, body: body.slice(0, 2000), author_id: c.userId }).select("id,created_at").single();
+    return error || !data ? { ok: false, error: error?.message ?? "Not saved" } : { ok: true, data };
+  } catch (e) { return fail(e); }
+}
+
+export async function resolveComment(id: string, resolved: boolean): Promise<Ok<null>> {
+  try {
+    const sb = await supabaseServer();
+    const { error } = await sb.from("comments").update({ resolved }).eq("id", id);
+    return error ? { ok: false, error: error.message } : { ok: true, data: null };
+  } catch (e) { return fail(e); }
+}
+
+/** Medical or MLR decision on a saved version. The database checks the role again. */
+export async function decide(deckId: string, version: number, step: "medical" | "mlr", decision: "approved" | "changes_requested", note: string, code: string): Promise<Ok<null>> {
+  try {
+    const c = await getCtx();
+    if (step === "medical" && !c.can("approveMed")) return { ok: false, error: "Your role can't give medical approval." };
+    if (step === "mlr" && !c.can("approveMlr")) return { ok: false, error: "Your role can't give MLR approval." };
+    if (step === "mlr" && decision === "approved" && !code.trim()) return { ok: false, error: "Add the MLR approval code." };
+    const { sb, d } = await deckRow(deckId);
+    if (version !== d.version) return { ok: false, error: "Approve the latest saved version. Save a version first if you've made changes." };
+    const { error } = await sb.from("approvals").insert({ deck_id: deckId, version, step, decision, note: note.slice(0, 1000), approval_code: code.trim() || null, by_user: c.userId });
+    if (error) return { ok: false, error: error.message };
+    await sb.rpc("log_audit", { p_org: c.org.id, p_action: `deck.${step}.${decision}`, p_target: deckId, p_detail: { version, code } });
+    return { ok: true, data: null };
+  } catch (e) { return fail(e); }
+}
+
+async function ai<T>(deckId: string, path: string, body: Record<string, unknown>): Promise<Ok<T & { model: string; spent_usd: number }>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("agents")) return { ok: false, error: "Your role can't use the AI tools." };
+    const { d, confidential } = await deckRow(deckId);
+    const r = await engine<T & { model: string; spent_usd: number; calls: Call[] }>(path, { brief: {}, confidential, ...(await routing(c.org.id)), ...body });
+    await logCalls(d.project_id, r.calls);
+    return { ok: true, data: r };
+  } catch (e) { return fail(e); }
+}
+
+export async function aiSlideEdit(deckId: string, texts: string[], instruction: string) {
+  return ai<{ texts: string[]; note: string }>(deckId, "/ai/slide-edit", { texts, instruction: instruction.slice(0, 600) });
+}
+export async function aiVisual(deckId: string, text: string, kind: string) {
+  return ai<{ title: string; items: { t: string; d: string; v: string; icon: string }[] }>(deckId, "/ai/visual", { text: text.slice(0, 8000), kind });
+}
+export async function aiDiagram(deckId: string, prompt: string, palette: string[], editOf?: string) {
+  return ai<{ svg: string }>(deckId, "/ai/diagram", { prompt: prompt.slice(0, 1000), palette, edit_of: editOf ?? null });
+}
+
+/** Text of each cited source: its abstract and accepted passages. Used to check numbers on the slides. */
+async function sources(projectId: string) {
+  const sb = await supabaseServer();
+  const [{ data: recs }, { data: ev }] = await Promise.all([
+    sb.from("records").select("id,key,data").eq("project_id", projectId).neq("screen", "exclude"),
+    sb.from("evidence").select("record_id,passage,review").eq("project_id", projectId).neq("review", "Rejected"),
+  ]);
+  const byId = new Map((recs ?? []).map((r) => [r.id, r.key]));
+  const out: Record<string, string> = {};
+  for (const r of recs ?? []) { const d = r.data as { title?: string; abstract?: string }; out[r.key] = `${d.title ?? ""} ${d.abstract ?? ""}`; }
+  for (const e of ev ?? []) { const k = byId.get(e.record_id); if (k) out[k] = `${out[k] ?? ""} ${e.passage}`; }
+  return out;
+}
+
+export type Finding = { slide: number | null; kind: string; level: "high" | "medium" | "low"; message: string; text: string };
+export async function review(deckId: string, spec: Deck): Promise<Ok<Finding[]>> {
+  try {
+    await getCtx();
+    const { d } = await deckRow(deckId);
+    const r = await engine<{ findings: Finding[] }>("/check/deck", { deck: spec, sources: await sources(d.project_id) });
+    return { ok: true, data: r.findings };
+  } catch (e) { return fail(e); }
+}
+
+/** Formatted references for what the deck cites, in the chosen style, for the references slide. */
+export async function references(deckId: string, spec: Deck, style: string): Promise<Ok<Record<string, [string, boolean][]>>> {
+  try {
+    const { d } = await deckRow(deckId);
+    return { ok: true, data: await buildReferences(d.project_id, spec, style) };
+  } catch (e) { return fail(e); }
+}

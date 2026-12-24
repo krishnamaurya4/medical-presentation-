@@ -103,6 +103,18 @@ def check(body: CheckIn):
     return {"findings": [x.__dict__ for x in f]}
 
 
+class DeckCheckIn(BaseModel):
+    deck: Deck
+    sources: dict[str, str] = {}  # citation key -> its abstract and accepted passages
+    known_abbreviations: list[str] = []
+
+
+@app.post("/check/deck", dependencies=[Depends(auth)])
+def check_deck_ep(body: DeckCheckIn):
+    from .deckcheck import check_deck
+    return {"findings": check_deck(body.deck, body.sources, body.known_abbreviations)}
+
+
 class PoolIn(BaseModel):
     effects: list[dict]  # [{"label","estimate","lower","upper"}]
     ratio: bool = True
@@ -216,6 +228,55 @@ async def research_extract(body: ExtractIn):
     except RouteError as e:
         raise HTTPException(502, str(e))
     return {"evidence": out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+class SlideEditIn(PlanIn):
+    texts: list[str]
+    instruction: str
+
+
+@app.post("/ai/slide-edit", dependencies=[Depends(auth)])
+async def ai_slide_edit(body: SlideEditIn):
+    from .ai import slide_edit
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await slide_edit(r, body.texts, body.instruction, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+class VisualIn(PlanIn):
+    text: str
+    kind: str = "tiles"
+
+
+@app.post("/ai/visual", dependencies=[Depends(auth)])
+async def ai_visual(body: VisualIn):
+    from .ai import text_to_visual
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await text_to_visual(r, body.text, body.kind, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
+
+
+class DiagramIn(PlanIn):
+    prompt: str
+    palette: list[str] = ["#0d5c63", "#0b3f43", "#ff6b4a"]
+    edit_of: str | None = None
+
+
+@app.post("/ai/diagram", dependencies=[Depends(auth)])
+async def ai_diagram(body: DiagramIn):
+    from .ai import diagram
+    r = _router(body.routes, body.limit_usd)
+    try:
+        out = await diagram(r, body.prompt, body.palette, edit_of=body.edit_of, confidential=body.confidential)
+    except RouteError as e:
+        raise HTTPException(502, str(e))
+    return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}
 
 
 @app.get("/llm/routes")

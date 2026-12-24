@@ -25,7 +25,7 @@ class Series(BaseModel):
 
 
 class Block(BaseModel):
-    type: Literal["text", "bullets", "stat", "table", "chart", "steps", "forest", "evidence", "image"]
+    type: Literal["text", "bullets", "stat", "table", "chart", "steps", "forest", "evidence", "image", "info"]
     text: str = ""
     items: list = Field(default_factory=list)  # bullets: [str]; steps: [{"title","detail"}]
     value: str = ""
@@ -34,7 +34,7 @@ class Block(BaseModel):
     rows: list[list[str | float]] = Field(default_factory=list)  # table rows; forest: [[label, est, lo, hi]]
     header: bool = True
     highlight: int | None = None
-    kind: Literal["column", "bar", "line", "pie", "donut"] = "column"
+    kind: str = "column"  # chart: column, bar, line, pie, donut; info: tiles, kpi, steps, compare
     labels: list[str] = Field(default_factory=list)
     series: list[Series] = Field(default_factory=list)
     title: str = ""

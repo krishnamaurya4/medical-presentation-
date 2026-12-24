@@ -11,9 +11,9 @@ through medical and MLR review before export.
 
 | Part | Folder | State |
 |---|---|---|
-| Engine (Python service): library search, de-duplication, screening, evidence checks, statistics, citations, model routing, PowerPoint and PDF export | `services/engine` | First version, 21 tests passing |
+| Engine (Python service): library search, de-duplication, screening, evidence checks, statistics, citations, model routing, PowerPoint and PDF export | `services/engine` | First version, 27 tests passing |
 | Database schema with row-level security for organisations, renamable roles, projects, evidence, decks, versions, approvals and share links | `supabase/migrations` | First version, tested on Postgres 16 |
-| Web app (Next.js 16 on Vercel): sign-in, organisation setup, projects with folders and filters, brief, research plan and searches, search log, evidence screen, deck view and PowerPoint/PDF export, model settings | `apps/web` | First version, builds; the full slide editor from the prototype comes next |
+| Web app (Next.js 16 on Vercel): sign-in, organisation setup, projects with folders and filters, brief, research plan and searches, search log, evidence screen, full slide editor (text in place with linked citations, themes and fonts, tables, native charts, infographics, steps, evidence cards, forest plots, images, AI slide changes, text to infographic, AI diagrams, comments, versions, medical and MLR approval, deck checks, present mode), PowerPoint/PDF export with formatted references, model settings | `apps/web` | Builds; editor tested in a simulated browser |
 
 ## How models are used
 
@@ -51,8 +51,8 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 
 ## Database
 
-Apply `supabase/migrations` with the Supabase CLI (`supabase db push`) or paste the file into the SQL editor of a
-new project. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
+Apply the four files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
+editor of a new project, oldest first. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
 
 ## Run the web app locally
