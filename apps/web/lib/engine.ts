@@ -2,13 +2,13 @@ import "server-only";
 
 /** Calls the Python engine from server code only. The browser never sees the engine address or its token. */
 export async function engine<T = unknown>(path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
-  const base = process.env.ENGINE_URL;
+  const base = process.env.ENGINE_URL?.trim();
   if (!base) throw new Error("The web app doesn't know where the engine is. In Vercel, add ENGINE_URL to the web project, then redeploy it.");
   let r: Response;
   try {
     r = await fetch(base.replace(/\/$/, "") + path, {
     method: body === undefined ? "GET" : "POST",
-    headers: { "content-type": "application/json", "x-service-token": process.env.ENGINE_TOKEN ?? "" },
+    headers: { "content-type": "application/json", "x-service-token": (process.env.ENGINE_TOKEN ?? "").trim().replace(/^["']|["']$/g, "") },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
     ...init,

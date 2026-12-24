@@ -25,7 +25,8 @@ app = FastAPI(title="LuminaMed engine", version=__version__)
 
 def auth(x_service_token: str = Header(default="")):
     s = get_settings()
-    tok = s.service_token
+    tok = s.service_token.strip().strip('"').strip("'")
+    x_service_token = (x_service_token or "").strip().strip('"').strip("'")
     if not tok:
         if s.local_dev:
             return

@@ -25,8 +25,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ deck
   let refs: Deck["references"] = base.references ?? {};
   try { refs = await buildReferences(d.project_id, base); } catch { /* keep the stored references if the engine can't format them */ }
   const spec: Deck = { ...base, references: refs, draft: !approved };
-  const r = await fetch(`${process.env.ENGINE_URL?.replace(/\/$/, "")}/export/${fmt}`, {
-    method: "POST", headers: { "content-type": "application/json", "x-service-token": process.env.ENGINE_TOKEN ?? "" }, body: JSON.stringify(spec), cache: "no-store",
+  const r = await fetch(`${process.env.ENGINE_URL?.trim().replace(/\/$/, "")}/export/${fmt}`, {
+    method: "POST", headers: { "content-type": "application/json", "x-service-token": (process.env.ENGINE_TOKEN ?? "").trim().replace(/^["']|["']$/g, "") }, body: JSON.stringify(spec), cache: "no-store",
   });
   if (!r.ok) return NextResponse.json({ error: (await r.json().catch(() => ({}))).detail ?? "Export failed" }, { status: 502 });
   await sb.rpc("log_audit", { p_org: c.org.id, p_action: `export.${fmt}`, p_target: deck, p_detail: { version: d.version, draft: spec.draft } });
