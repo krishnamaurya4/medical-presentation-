@@ -51,7 +51,7 @@ docker run -p 8000:8000 --env-file services/engine/.env luminamed-engine
 
 ## Database
 
-Apply the four files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
+Apply the five files in `supabase/migrations` with the Supabase CLI (`supabase db push`), or paste each into the SQL
 editor of a new project, oldest first. New organisations get their six default roles with `select seed_roles('<org id>')`; role names can be
 changed afterwards. Keep API keys in Supabase Vault, never in tables.
 
