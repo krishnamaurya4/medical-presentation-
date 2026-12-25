@@ -1,14 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SlideView } from "@/components/SlideView";
-import type { Deck } from "@/lib/deck";
+import type { Deck, Theme } from "@/lib/deck";
+import { sampleDeck } from "@/lib/templates";
 
 /** A full preview of a template before choosing it: every slide of its plan, large, with its rules. */
-export function TemplatePreview({ deck, name, about, rules, own, children }: {
-  deck: Deck; name: string; about: string; rules?: string[]; own?: { fonts: string; size: string; layouts: string; logo: string | null; titles: string[]; warnings: string[] }; children?: React.ReactNode;
+export function TemplatePreview({ plan, theme, client, name, about, rules, own, children }: {
+  plan: string[]; theme: Theme; client: string; name: string; about: string; rules?: string[]; own?: { fonts: string; size: string; layouts: string; logo: string | null; titles: string[]; warnings: string[] }; children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [i, setI] = useState(0);
+  const deck: Deck = useMemo(() => sampleDeck(name, plan, theme, client), [name, plan, theme, client]);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); if (e.key === "ArrowRight") setI((x) => Math.min(deck.slides.length - 1, x + 1)); if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1)); };

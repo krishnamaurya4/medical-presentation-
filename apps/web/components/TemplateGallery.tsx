@@ -4,7 +4,7 @@ import { SlideView } from "@/components/SlideView";
 import { FONTS, PALETTES, type Deck, type Theme } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
-import { GROUPS, TEMPLATES, sampleDeck, type Tpl } from "@/lib/templates";
+import { GROUPS, TEMPLATES, type Tpl } from "@/lib/templates";
 import { TemplatePreview } from "@/components/TemplatePreview";
 import { addOwn, chooseTemplate, removeOwn, renameOwn, startWithTemplate, type Analysis, type Choice } from "@/app/(app)/p/[id]/template/actions";
 
@@ -61,7 +61,7 @@ export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: strin
                 {a.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
             </div>
             <div className="wrapb">
-              <TemplatePreview deck={sampleDeck(t.name, OWN_PLAN, a.theme, c.org.name)} name={t.name} about="Your own PowerPoint template, with sample slides in its colours and fonts."
+              <TemplatePreview plan={OWN_PLAN} theme={a.theme} client={c.org.name} name={t.name} about="Your own PowerPoint template, with sample slides in its colours and fonts."
                 own={{ fonts: `${a.fonts.heading || "default"} / ${a.fonts.body || "default"}`, size: `${a.size[0]} x ${a.size[1]} in`, layouts: `${a.use.cover?.name}, ${a.use.section?.name}, ${a.use.content?.name}`, logo: a.logo, titles: a.examples.titles ?? [], warnings: a.warnings ?? [] }}>{useOwn(t.id, t.name, on)}</TemplatePreview>
               {useOwn(t.id, t.name, on)}
               {edit && <details className="fedit" style={{ margin: 0 }}><summary>Rename</summary>
@@ -92,7 +92,7 @@ export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: strin
                 <ol className="tplplan">{t.plan.map((s, i) => <li key={i}>{s}</li>)}</ol>
                 <div className="note">{t.rules.join(" · ")}</div></details>
               <div className="wrapb">
-                <TemplatePreview deck={sampleDeck(t.name, t.plan, th, c.org.name)} name={t.name} about={`${t.for}. ${t.about}`} rules={t.rules}>{useBuiltin(t, on)}</TemplatePreview>
+                <TemplatePreview plan={t.plan} theme={th} client={c.org.name} name={t.name} about={`${t.for}. ${t.about}`} rules={t.rules}>{useBuiltin(t, on)}</TemplatePreview>
                 {useBuiltin(t, on)}
               </div>
             </div>); })}
