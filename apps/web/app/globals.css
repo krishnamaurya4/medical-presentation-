@@ -531,3 +531,4 @@ a.back{display:inline-block;font-size:13.5px;color:var(--mute);text-decoration:n
 .faskrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .fside{position:sticky;top:12px;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:12px 14px;max-height:calc(100vh - 40px);overflow:auto}
 .fthumbs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fthumbs .gcell{display:block}
+.home .ask{display:block}.home .ask textarea{display:block;min-height:96px}
