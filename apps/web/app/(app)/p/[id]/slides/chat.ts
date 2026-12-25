@@ -170,6 +170,7 @@ export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<
     row.pending = r.pending;
     await store(sb, deckId, c.userId, row);
     await sb.rpc("log_model_calls", { p_project: projectId, p_calls: r.calls });
+    if (r.deck) await sb.from("deck_events").insert({ deck_id: deckId, kind: "chat", actor_name: c.email.split("@")[0].slice(0, 60), detail: { actions: r.actions.slice(0, 20) } });
     return { ok: true, display: row.display, deck: r.deck, done: !r.pending.length };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }

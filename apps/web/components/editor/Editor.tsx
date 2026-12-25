@@ -8,15 +8,17 @@ import {
 import * as A from "@/app/(app)/p/[id]/slides/actions";
 import * as C from "@/app/(app)/p/[id]/slides/chat";
 import { Grid } from "./Grid";
+import { Compare } from "./Compare";
+import { diffDecks } from "@/lib/diff";
 import { ModelSelect } from "@/components/ModelSelect";
 import type { ModelChoices } from "@/lib/models";
 
 export type Rec = { key: string; title: string; first: string; year: string; journal: string };
 export type Cmt = { id: string; slide_id: string; body: string; resolved: boolean; created_at: string; mine: boolean };
-export type Ver = { version: number; note: string; created_at: string };
+export type Ver = { version: number; note: string; created_at: string; status?: string; summary?: { short?: string; lines?: string[] } };
 export type Appr = { version: number; step: string; decision: string; note: string; approval_code: string | null; at: string };
 type Perms = { edit: boolean; agents: boolean; export: boolean; med: boolean; mlr: boolean };
-type Tab = "chat" | "design" | "insert" | "block" | "cite" | "ai" | "comments" | "review";
+type Tab = "chat" | "history" | "design" | "insert" | "block" | "cite" | "ai" | "comments" | "review";
 
 const MAX_HISTORY = 100;
 const ensureIds = (d: Deck): Deck => ({ ...d, slides: d.slides.map((s) => (s.id ? s : { ...s, id: newId() })) });
@@ -39,12 +41,16 @@ export function Editor(props: {
   const [comments, setComments] = useState(props.comments);
   const [present, setPresent] = useState(false);
   const [pick, setPick] = useState<Record<string, string>>({});
+  const [compare, setCompare] = useState<[number | "now", number | "now"] | null>(null);
+  const [baseDeck, setBaseDeck] = useState<Deck | null>(null);
   const mp = { choices: props.models ?? null, confidential: props.confidential ?? true, pick, setPick };
   const hist = useRef<{ past: string[]; future: string[] }>({ past: [], future: [] });
   const base = useRef(props.updatedAt);
   const field = useRef<{ path: (string | number)[]; el: HTMLElement; range?: Range } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const slide = deck.slides[cur] ?? deck.slides[0];
+  useEffect(() => { let live = true; A.loadVersion(deckId, version).then((r) => { if (live && r.ok) setBaseDeck(r.data); }); return () => { live = false; }; }, [deckId, version]);
+  const pending = useMemo(() => (baseDeck ? diffDecks(baseDeck, deck) : null), [baseDeck, deck]);
   const order = useMemo(() => citeOrder(deck), [deck]);
 
   // ---- change, undo, autosave
@@ -156,7 +162,7 @@ export function Editor(props: {
   const setTheme = (t: Partial<typeof theme>) => change((d) => ({ ...d, theme: { ...theme, ...t } }));
   const latestFor = (step: string) => approvals.filter((a) => a.step === step && a.version === version).sort((a, b) => b.at.localeCompare(a.at))[0];
 
-  const tabs: [Tab, string][] = [...(canChat ? [["chat", "Chat"] as [Tab, string]] : []), ["design", "Design"], ["insert", "Insert"], ["block", "Selected"], ["cite", "Sources"], ["ai", "AI"], ["comments", "Comments"], ["review", "Review"]];
+  const tabs: [Tab, string][] = [...(canChat ? [["chat", "Chat"] as [Tab, string]] : []), ["design", "Design"], ["insert", "Insert"], ["block", "Selected"], ["cite", "Sources"], ["ai", "AI"], ["comments", "Comments"], ["review", "Versions and approval"], ["history", "History"]];
   const saveLabel = { saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…", conflict: "Someone else changed this deck. Reload to see their version.", error: "Not saved" }[save];
 
   return (
@@ -165,7 +171,8 @@ export function Editor(props: {
         <button className="sm" onClick={undo} disabled={!perms.edit} title="Undo (Ctrl+Z)">Undo</button>
         <button className="sm" onClick={redo} disabled={!perms.edit} title="Redo (Ctrl+Y)">Redo</button>
         <span className={"chip " + (save === "saved" ? "g" : save === "conflict" || save === "error" ? "c" : "w")}>{saveLabel}</span>
-        <span className="chip t">Version {version}</span>
+        <span className="chip t">Version {version}{versions.find((v) => v.version === version)?.status === "approved" ? " · approved" : versions.find((v) => v.version === version)?.status === "submitted" ? " · waiting for approval" : ""}</span>
+        {pending && pending.lines.length > 0 && <button className="chip w pend" onClick={() => setCompare([version, "now"])} title="See every change since the last version">{pending.lines.length} change{pending.lines.length > 1 ? "s" : ""} since version {version} · review</button>}
         <span style={{ flex: 1 }} />
         <button className="sm" onClick={() => setPresent(true)}>Present</button>
         {perms.export && <>
@@ -205,14 +212,18 @@ export function Editor(props: {
           {tab === "cite" && <Cite deck={deck} order={order} records={props.records} insert={insertCite} change={change} deckId={deckId} perms={perms} setMsg={setMsg} />}
           {tab === "ai" && <AiPanel slide={slide} block={block} deckId={deckId} perms={perms} setSlide={setSlide} addBlock={addBlock} setMsg={setMsg}
             palette={[theme.main, theme.dark, theme.accent]} mp={mp} />}
+          {tab === "history" && <History deckId={deckId} />}
           {tab === "comments" && <Comments deckId={deckId} slideId={slide.id ?? String(cur)} all={comments} set={setComments} />}
           {tab === "review" && <Review deckId={deckId} deck={deck} go={go} perms={perms} version={version} save={save}
             versions={versions} approvals={approvals} latestFor={latestFor}
-            onVersion={(v, at, note) => { setVersion(v); base.current = at; setSave("saved"); setVersions((x) => [{ version: v, note, created_at: at }, ...x]); }}
-            onRestore={(d) => change(ensureIds(d))}
+            onVersion={(v, at, note, status, short) => { setVersion(v); base.current = at; setSave("saved"); setVersions((x) => [{ version: v, note, created_at: at, status, summary: { short } }, ...x]); }}
+            onCompare={(a, b) => setCompare([a, b])} pending={pending ? pending.lines.length : -1}
+            onStatus={(v, st) => setVersions((x) => x.map((y) => (y.version === v ? { ...y, status: st } : y)))}
+            onRestore={(d, v) => { change(ensureIds(d)); A.logEvent(deckId, "restore", { version: v }); }}
             onDecide={(a) => setApprovals((x) => [a, ...x])} setMsg={setMsg} />}
         </aside>
       </div>
+      {compare && <Compare deckId={deckId} current={deck} versions={versions} initial={compare} onClose={() => setCompare(null)} onGo={go} />}
       {present && <Present deck={deck} start={cur} close={(i) => { setPresent(false); setCur(i); }} />}
     </>
   );
@@ -532,16 +543,22 @@ function Comments({ deckId, slideId, all, set }: { deckId: string; slideId: stri
 }
 
 // ---------------- Review, versions and approvals
-function Review({ deckId, deck, go, perms, version, save, versions, approvals, latestFor, onVersion, onRestore, onDecide, setMsg }: {
+function Review({ deckId, deck, go, perms, version, save, versions, approvals, latestFor, onVersion, onRestore, onDecide, setMsg, onCompare, pending, onStatus }: {
   deckId: string; deck: Deck; go: (i: number) => void; perms: Perms; version: number; save: string; versions: Ver[]; approvals: Appr[];
-  latestFor: (s: string) => Appr | undefined; onVersion: (v: number, at: string, note: string) => void; onRestore: (d: Deck) => void; onDecide: (a: Appr) => void; setMsg: (m: string) => void;
+  latestFor: (s: string) => Appr | undefined; onVersion: (v: number, at: string, note: string, status: string, short: string) => void; onRestore: (d: Deck, v: number) => void;
+  onDecide: (a: Appr) => void; setMsg: (m: string) => void; onCompare: (a: number | "now", b: number | "now") => void; pending: number; onStatus: (v: number, s: string) => void;
 }) {
+  const [submit, setSubmit] = useState(true);
+  const cur = versions.find((v) => v.version === version);
+  const lastApproved = versions.find((v) => v.status === "approved" && v.version < version)?.version;
+  const STATUS: Record<string, [string, string]> = { draft: ["", "Draft"], submitted: ["w", "Waiting for approval"], approved: ["g", "Approved"], changes_requested: ["c", "Changes asked"] };
   const [f, setF] = useState<A.Finding[] | null>(null); const [busy, setBusy] = useState(""); const [vn, setVn] = useState(""); const [dn, setDn] = useState(""); const [code, setCode] = useState("");
   const med = latestFor("medical"), mlr = latestFor("mlr");
   const decide = async (step: "medical" | "mlr", decision: "approved" | "changes_requested") => {
     setBusy(step); const r = await A.decide(deckId, version, step, decision, dn, code); setBusy("");
     if (!r.ok) { setMsg(r.error); return; }
     onDecide({ version, step, decision, note: dn, approval_code: code || null, at: new Date().toISOString() }); setDn(""); setCode("");
+    if (decision === "changes_requested" || step === "mlr") onStatus(version, decision === "approved" ? "approved" : "changes_requested");
   };
   const badge = (a?: Appr) => !a ? <span className="chip">Not reviewed</span> : a.decision === "approved" ? <span className="chip g">Approved{a.approval_code ? ` · ${a.approval_code}` : ""}</span> : <span className="chip c">Changes asked</span>;
   return (
@@ -552,18 +569,31 @@ function Review({ deckId, deck, go, perms, version, save, versions, approvals, l
       {f && (f.length ? f.slice(0, 40).map((x, k) => (
         <div key={k} className={"fd " + x.level}><span>{x.slide != null ? <b>Slide {x.slide + 1}: </b> : <b>Deck: </b>}{x.message}</span>
           {x.slide != null && <button className="sm" style={{ minHeight: 26 }} onClick={() => go(x.slide!)}>Go to slide</button>}</div>)) : <p className="chip g">No problems found</p>)}
-      <h5>Versions</h5>
+      <h5>Save your changes as a version</h5>
+      {pending < 0 ? null : pending > 0 ? <p className="tip" style={{ marginTop: 0 }}>{pending} change{pending > 1 ? "s" : ""} since version {version}. <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(version, "now")}>See them</button></p>
+        : <p className="tip" style={{ marginTop: 0 }}>No changes since version {version}.</p>}
       <input type="text" value={vn} disabled={!perms.edit} onChange={(e) => setVn(e.target.value)} placeholder="What changed, for example: added safety slide" />
-      <button className="sm" style={{ marginTop: 6 }} disabled={!perms.edit || !!busy || save === "conflict"} onClick={async () => {
-        setBusy("ver"); const r = await A.saveVersion(deckId, deck, vn || "Saved"); setBusy("");
-        if (!r.ok) { setMsg(r.error); return; } onVersion(r.data.version, r.data.updated_at, vn || "Saved"); setVn(""); setMsg(`Saved as version ${r.data.version}. Reviewers approve this version.`);
+      <label className="tog" style={{ marginTop: 6, fontSize: 13 }}><input type="checkbox" checked={submit} onChange={(e) => setSubmit(e.target.checked)} /> Send it for medical and MLR approval</label>
+      <button className="sm pri" style={{ marginTop: 6 }} disabled={!perms.edit || !!busy || save === "conflict" || pending === 0} onClick={async () => {
+        setBusy("ver"); const r = await A.saveVersion(deckId, deck, vn || "Saved", submit); setBusy("");
+        if (!r.ok) { setMsg(r.error); return; } onVersion(r.data.version, r.data.updated_at, vn || "Saved", submit ? "submitted" : "draft", r.data.summary); setVn("");
+        setMsg(`Saved as version ${r.data.version}${submit ? " and sent for approval" : ""}. ${r.data.summary}.`);
       }}>{busy === "ver" ? "Saving…" : `Save as version ${version + 1}`}</button>
-      <div style={{ marginTop: 6, fontSize: 13 }}>{versions.slice(0, 8).map((v) => (
-        <div key={v.version} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", padding: "4px 0", borderTop: "1px solid var(--line)" }}>
-          <span><b>v{v.version}</b> {v.note} <span className="note">{new Date(v.created_at).toLocaleDateString()}</span></span>
-          {perms.edit && v.version !== version && <button className="sm" style={{ minHeight: 26 }} onClick={async () => { const r = await A.loadVersion(deckId, v.version); if (r.ok && confirm(`Bring back version ${v.version}? Your current slides stay in the undo history.`)) onRestore(r.data); }}>Restore</button>}
-        </div>))}</div>
+      <h5>All versions</h5>
+      <div>{versions.slice(0, 30).map((v) => { const [tone, lab] = STATUS[v.status ?? "draft"] ?? STATUS.draft; const prev = versions.find((x) => x.version < v.version)?.version; return (
+        <div key={v.version} className="vrow">
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><b>v{v.version}</b><span className={"chip " + tone}>{lab}</span>{v.version === version && <span className="chip t">Current</span>}
+            <span className="note">{new Date(v.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>
+          <div>{v.note}{v.summary?.short ? <span className="note"> · {v.summary.short}</span> : null}</div>
+          <div className="wrapb">
+            {prev && <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(prev, v.version)}>Compare with v{prev}</button>}
+            {v.version !== version && <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(v.version, "now")}>Compare with now</button>}
+            {perms.edit && v.version !== version && <button className="sm" style={{ minHeight: 26 }} onClick={async () => { const r = await A.loadVersion(deckId, v.version); if (r.ok && confirm(`Bring back version ${v.version}? Your current slides stay in the undo history.`)) onRestore(r.data, v.version); }}>Restore</button>}
+          </div>
+        </div>); })}</div>
       <h5>Approval of version {version}</h5>
+      {cur?.status === "draft" && perms.edit && <button className="sm" onClick={async () => { const r = await A.submitVersion(deckId, version); if (r.ok) { onStatus(version, "submitted"); setMsg(`Version ${version} was sent for approval.`); } else setMsg(r.error); }}>Send version {version} for approval</button>}
+      {cur?.status === "submitted" && (perms.med || perms.mlr) && <p className="tip" style={{ marginTop: 0 }}>Version {version} is waiting for your review. <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(lastApproved ?? versions.find((x) => x.version < version)?.version ?? version, version)}>See what changed{lastApproved ? ` since approved v${lastApproved}` : ""}</button></p>}
       <div style={{ display: "grid", gap: 6, fontSize: 13.5 }}>
         <div>Medical review {badge(med)}</div><div>MLR review {badge(mlr)}</div>
       </div>
@@ -577,6 +607,32 @@ function Review({ deckId, deck, go, perms, version, save, versions, approvals, l
         </div></>}
       <p className="tip">Exports carry a DRAFT mark until MLR approves this exact version.</p>
       <div style={{ fontSize: 12.5, color: "var(--mute)", marginTop: 6 }}>{approvals.slice(0, 6).map((a, k) => <div key={k}>v{a.version} · {a.step === "mlr" ? "MLR" : "Medical"} · {a.decision === "approved" ? "approved" : "changes asked"}{a.note ? `: ${a.note}` : ""}</div>)}</div>
+    </div>
+  );
+}
+
+// ---------------- History (audit trail)
+const EV: Record<string, string> = { edit: "Edited", version: "Saved a version", submit: "Sent for approval", approve: "Approved", changes_requested: "Asked for changes",
+  restore: "Restored a version", ai_edit: "Used AI on a slide", chat: "Chat changed the slides", comment: "Commented", export: "Exported" };
+function History({ deckId }: { deckId: string }) {
+  const [ev, setEv] = useState<A.Ev[] | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { A.listEvents(deckId).then((r) => (r.ok ? setEv(r.data) : setErr(r.error))); }, [deckId]);
+  if (err) return <p className="err">{err}</p>;
+  if (!ev) return <p className="note">Loading…</p>;
+  return (
+    <div>
+      <h5 style={{ marginTop: 6 }}>Audit trail</h5>
+      <p className="tip" style={{ marginTop: 0 }}>Every change, version, approval and AI step, with who and when. It can&apos;t be edited or deleted.</p>
+      {!ev.length && <p className="note">Nothing yet.</p>}
+      {ev.map((e) => { const d = e.detail as { lines?: string[]; version?: number; note?: string; short?: string; step?: string; code?: string; actions?: string[]; text?: string; tool?: string };
+        return (
+        <div key={e.id} className="evrow">
+          <div><b>{EV[e.kind] ?? e.kind}</b>{d.version ? ` v${d.version}` : ""}{d.step ? ` (${d.step === "mlr" ? "MLR" : "medical"})` : ""} <span className="note">· {e.actor_name || "someone"} · {new Date(e.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>
+          {d.note && <div className="note">{d.note}</div>}{d.short && <div className="note">{d.short}</div>}{d.code && <div className="note">Code {d.code}</div>}
+          {d.text && <div className="note">“{d.text}”</div>}{d.tool && <div className="note">{d.tool.replace("-", " ")}</div>}
+          {(d.lines ?? d.actions ?? []).slice(0, 6).map((l, i) => <div key={i} className="note">· {l}</div>)}
+          {(d.lines ?? d.actions ?? []).length > 6 && <div className="note">and {(d.lines ?? d.actions ?? []).length - 6} more</div>}
+        </div>); })}
     </div>
   );
 }

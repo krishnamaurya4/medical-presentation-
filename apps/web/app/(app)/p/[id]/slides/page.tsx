@@ -31,7 +31,7 @@ export default async function Slides({ params, searchParams }: { params: Promise
   const [{ data: recs }, { data: cm }, { data: vs }, { data: ap }, { data: chat }] = await Promise.all([
     sb.from("records").select("key,data").eq("project_id", id).eq("screen", "include").limit(500),
     sb.from("comments").select("id,slide_id,body,resolved,created_at,author_id").eq("deck_id", d.id).order("created_at"),
-    sb.from("deck_versions").select("version,note,created_at").eq("deck_id", d.id).order("version", { ascending: false }).limit(30),
+    sb.from("deck_versions").select("version,note,created_at,status,summary").eq("deck_id", d.id).order("version", { ascending: false }).limit(50),
     sb.from("approvals").select("version,step,decision,note,approval_code,at").eq("deck_id", d.id).order("at", { ascending: false }).limit(50),
     sb.from("deck_chats").select("display").eq("deck_id", d.id).maybeSingle(),
   ]);
