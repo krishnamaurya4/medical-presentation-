@@ -4,6 +4,8 @@ import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { live, useInProject, type Item } from "@/lib/knowledge";
 
+export const maxDuration = 300;
+
 const FIELDS: [string, string, string][] = [
   ["objective", "Objective", "Scientific exchange on cardiovascular outcomes of SGLT2 inhibitors and GLP-1 receptor agonists"],
   ["audience", "Audience", "Cardiologists in India, via MSLs"],

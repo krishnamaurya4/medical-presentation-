@@ -181,10 +181,11 @@ export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<
       row.pending = rest;
       await store(sb, deckId, c.userId, row);
       let restyled: Deck | null = null;
-      if ((row.pending ?? []).length === 0 && p_ran.includes("set_template")) {
+      if (p_ran.includes("set_template") || p_ran.includes("rename_project")) {
+        // The template or the name changed in the database; the browser's copy takes them so its next save keeps them.
         const { data: d2 } = await sb.from("decks").select("spec").eq("id", deckId).single();
-        const sp = (d2?.spec ?? {}) as { theme?: Deck["theme"]; template?: unknown };
-        restyled = { ...deck, theme: sp.theme, template: sp.template } as Deck;
+        const sp = (d2?.spec ?? {}) as { theme?: Deck["theme"]; template?: unknown; title?: string };
+        restyled = { ...deck, theme: sp.theme ?? deck.theme, template: sp.template, title: sp.title ?? deck.title } as Deck;
       }
       return { ok: true, display: row.display, deck: restyled, done: rest.length > 0 };
     }

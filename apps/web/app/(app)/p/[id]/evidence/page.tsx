@@ -5,6 +5,8 @@ import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { extractFindings, reviewFinding, screenWithAi, setScreen } from "./actions";
 
+export const maxDuration = 300;
+
 type Rec = { title: string; journal: string; year: number | null; authors: { family: string }[]; publication_types: string[]; url: string; source?: string; extra?: { found_in?: string[]; preprint?: boolean } };
 
 export default async function Evidence({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ s?: string; ok?: string; err?: string }> }) {

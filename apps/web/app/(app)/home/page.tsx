@@ -7,6 +7,10 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { createDemo } from "../projects/actions";
 import { startChat } from "./actions";
 import { Ideas } from "./Ideas";
+import { HomeAsk } from "./HomeAsk";
+import { TEMPLATES } from "@/lib/templates";
+
+export const maxDuration = 300;
 
 const IDEAS = [
   "An 8-slide MSL deck on SGLT2 inhibitors and kidney outcomes for nephrologists in India",
@@ -20,7 +24,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const sb = await supabaseServer();
   const { data: recent } = await sb.from("projects").select("id,name,industry,status,updated_at").order("updated_at", { ascending: false }).limit(6);
   const hasDemo = (recent ?? []).some((p) => p.name.startsWith("Demo:"));
-  const cv = await covers((recent ?? []).map((p) => p.id));
+  const [cv, { data: own }] = await Promise.all([covers((recent ?? []).map((p) => p.id)), sb.from("deck_templates").select("id,name").eq("org_id", c.org.id).order("created_at", { ascending: false })]);
+  const tplOpts = [...(own ?? []).map((t) => ({ value: `own:${t.id}`, label: t.name, group: "Your own templates" })), ...TEMPLATES.map((t) => ({ value: t.key, label: t.name, group: t.group }))];
   return (
     <div className="home">
       <div className="hero">
@@ -28,16 +33,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         <p className="note">Describe it in your own words. Claude&apos;s agents plan the research, search the libraries, check the evidence and show you an outline in the chat. Change anything you like, then ask for the deck.</p>
         {err && <p className="err" role="alert">{err}</p>}
         {c.can("create") ? (
-          <form action={startChat} className="ask">
-            <textarea name="text" required minLength={10} rows={4} aria-label="Describe the deck" placeholder="For example: a 9-slide scientific exchange deck on dapagliflozin in heart failure for cardiologists in India, with safety and references" />
-            <div className="askrow">
-              <input type="text" name="audience" placeholder="Audience (optional)" aria-label="Audience" />
-              <input type="text" name="country" placeholder="Country (optional)" aria-label="Country" />
-              <input type="number" name="slides" min={4} max={20} placeholder="Slides" aria-label="Number of slides" />
-              <select name="industry" aria-label="Industry"><option>Pharma</option><option>CME</option><option>Hospital</option><option>CRO</option></select>
-              <Submit className="pri" busy="Starting…">Start</Submit>
-            </div>
-          </form>
+          <HomeAsk orgId={c.org.id} action={startChat} templates={tplOpts} />
         ) : <p className="note">Your role can view projects but not start new ones.</p>}
         <Ideas ideas={IDEAS} />
       </div>

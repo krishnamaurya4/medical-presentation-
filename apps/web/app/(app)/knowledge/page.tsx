@@ -6,6 +6,8 @@ import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { addItem, editItem, removeItem, setStatus, useFromForm } from "./actions";
 
+export const maxDuration = 300;
+
 const KIND: Record<string, [string, string]> = {
   claim: ["Approved claims", "Claim wording your medical and MLR teams approved, with its reference and supporting passage."],
   slide: ["Approved slides", "Slides from approved decks, with the sources they cite."],

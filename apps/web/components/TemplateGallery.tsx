@@ -4,7 +4,8 @@ import { SlideView } from "@/components/SlideView";
 import { FONTS, PALETTES, type Deck, type Theme } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
-import { GROUPS, TEMPLATES, type Tpl } from "@/lib/templates";
+import { GROUPS, TEMPLATES, sampleDeck, type Tpl } from "@/lib/templates";
+import { TemplatePreview } from "@/components/TemplatePreview";
 import { addOwn, chooseTemplate, removeOwn, renameOwn, startWithTemplate, type Analysis, type Choice } from "@/app/(app)/p/[id]/template/actions";
 
 function themeOf(t: Tpl): Theme {
@@ -15,6 +16,8 @@ const sample = (name: string, theme: Theme, plan: string[]): Deck => ({ title: n
   { layout: "cover", kicker: name, title: plan[1] ?? name, subtitle: "", background: "dark" },
   { layout: "content", kicker: name, title: plan[2] ?? "Key point", blocks: [{ type: "info", kind: "tiles", items: plan.slice(3, 6).map((t) => ({ t: t.replace(/\s*\(.*\)$/, ""), icon: "check" })) }] },
 ] });
+
+const OWN_PLAN = ["Cover", "Section break", "Key results (chart)", "Study design (steps)", "Comparison (table)", "Summary (stat cards)", "References"];
 
 /** Step 0: pick a ready-made template for the kind of deck, or use the company's own PowerPoint template. */
 export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: string; err?: string; added?: string; g?: string } }) {
@@ -30,6 +33,10 @@ export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: strin
   const group = g && GROUPS.includes(g) ? g : "";
   const shown = TEMPLATES.filter((t) => !group || t.group === group);
   const edit = c.can("edit");
+  const useBuiltin = (t: Tpl, on: boolean) => id ? !on && <form action={chooseTemplate.bind(null, id, { kind: "builtin", key: t.key })}><Submit className="sm pri" disabled={!edit} busy="Applying…">Use this template</Submit></form>
+    : <form action={startWithTemplate.bind(null, { kind: "builtin", key: t.key }, `New ${t.name} deck`)}><Submit className="sm pri" disabled={!c.can("create")} busy="Starting…">Start a project with it</Submit></form>;
+  const useOwn = (tid: string, name: string, on: boolean) => id ? !on && <form action={chooseTemplate.bind(null, id, { kind: "own", id: tid })}><Submit className="sm pri" disabled={!edit} busy="Applying…">Use this</Submit></form>
+    : <form action={startWithTemplate.bind(null, { kind: "own", id: tid }, `New ${name} deck`)}><Submit className="sm pri" disabled={!c.can("create")} busy="Starting…">Start a project with it</Submit></form>;
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {ok && <div className="box" role="status" style={{ borderLeft: "4px solid var(--good)", margin: 0 }}>{ok}</div>}
@@ -54,8 +61,9 @@ export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: strin
                 {a.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
             </div>
             <div className="wrapb">
-              {id ? !on && <form action={chooseTemplate.bind(null, id, { kind: "own", id: t.id })}><Submit className="sm pri" disabled={!edit} busy="Applying…">Use this</Submit></form>
-                : <form action={startWithTemplate.bind(null, { kind: "own", id: t.id }, `New ${t.name} deck`)}><Submit className="sm pri" disabled={!c.can("create")} busy="Starting…">Start a project with it</Submit></form>}
+              <TemplatePreview deck={sampleDeck(t.name, OWN_PLAN, a.theme, c.org.name)} name={t.name} about="Your own PowerPoint template, with sample slides in its colours and fonts."
+                own={{ fonts: `${a.fonts.heading || "default"} / ${a.fonts.body || "default"}`, size: `${a.size[0]} x ${a.size[1]} in`, layouts: `${a.use.cover?.name}, ${a.use.section?.name}, ${a.use.content?.name}`, logo: a.logo, titles: a.examples.titles ?? [], warnings: a.warnings ?? [] }}>{useOwn(t.id, t.name, on)}</TemplatePreview>
+              {useOwn(t.id, t.name, on)}
               {edit && <details className="fedit" style={{ margin: 0 }}><summary>Rename</summary>
                 <form action={renameOwn.bind(null, id, t.id)} className="wrapb" style={{ marginTop: 6 }}><input type="text" name="name" defaultValue={t.name} aria-label="Template name" /><Submit className="sm" busy="Saving…">Save</Submit></form></details>}
               {(t.created_by === c.userId || c.can("templates")) && <form action={removeOwn.bind(null, id, t.id)}><Submit className="sm danger" busy="Removing…" confirm={`Delete the template "${t.name}"? Projects using it go back to the standard look.`}>Delete</Submit></form>}
@@ -83,8 +91,10 @@ export async function TemplateGallery({ id, sp }: { id: string; sp: { ok?: strin
               <details><summary className="note">Slide plan and rules</summary>
                 <ol className="tplplan">{t.plan.map((s, i) => <li key={i}>{s}</li>)}</ol>
                 <div className="note">{t.rules.join(" · ")}</div></details>
-              {id ? !on && <form action={chooseTemplate.bind(null, id, { kind: "builtin", key: t.key })}><Submit className="sm pri" disabled={!edit} busy="Applying…">Use this template</Submit></form>
-                : <form action={startWithTemplate.bind(null, { kind: "builtin", key: t.key }, `New ${t.name} deck`)}><Submit className="sm pri" disabled={!c.can("create")} busy="Starting…">Start a project with it</Submit></form>}
+              <div className="wrapb">
+                <TemplatePreview deck={sampleDeck(t.name, t.plan, th, c.org.name)} name={t.name} about={`${t.for}. ${t.about}`} rules={t.rules}>{useBuiltin(t, on)}</TemplatePreview>
+                {useBuiltin(t, on)}
+              </div>
             </div>); })}
         </div>
       </section>

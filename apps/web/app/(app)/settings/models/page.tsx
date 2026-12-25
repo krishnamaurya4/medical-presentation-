@@ -5,6 +5,8 @@ import { Submit } from "@/components/Submit";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
+export const maxDuration = 300;
+
 type M = { key: string; id: string; name?: string; free: boolean; est_usd?: number };
 type Routes = { tasks: Record<string, { label: string; default: M; allowed: M[]; free_models_allowed: boolean }> };
 

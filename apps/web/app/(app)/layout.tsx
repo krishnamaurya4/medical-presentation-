@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getCtx } from "@/lib/org";
 import { signOut } from "../login/actions";
+import { MobileNav } from "@/components/MobileNav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const c = await getCtx();
@@ -21,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <form action={signOut}><button style={{ width: "100%" }}><span className="av">{c.email[0]?.toUpperCase()}</span><span><span>{c.email}</span><small>{c.role.name}</small></span></button></form>
         </div>
       </aside>
-      <div className="mainw"><main style={{ padding: "28px clamp(16px,3vw,40px)" }}>{children}</main></div>
+      <div className="mainw"><MobileNav org={c.org.name} /><main style={{ padding: "28px clamp(16px,3vw,40px)" }}>{children}</main></div>
     </div>
   );
 }

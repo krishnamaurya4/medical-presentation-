@@ -81,3 +81,31 @@ export const TEMPLATES: Tpl[] = [
 ];
 
 export const tplByKey = (k?: string) => TEMPLATES.find((t) => t.key === k);
+
+import type { Block, Deck, Slide, Theme } from "./deck";
+
+/** A sample deck that shows a template's whole slide plan, with placeholder content, so it can be judged before use. */
+export function sampleDeck(name: string, plan: string[], theme: Theme, client = "Your company"): Deck {
+  const S = "Sample";
+  const block = (p: string): Block[] => {
+    const l = p.toLowerCase();
+    if (/forest|subgroup/.test(l)) return [{ type: "forest", rows: [["Overall", 0.74, 0.65, 0.85], ["Age ≥65", 0.77, 0.64, 0.92], ["Diabetes", 0.75, 0.63, 0.9]] }];
+    if (/chart|result|endpoint|efficacy|enrolment|trend|burden|evidence for/.test(l)) return [{ type: "chart", kind: "column", title: S, unit: "%", labels: ["Treatment", "Control"], series: [{ name: S, values: [16.3, 21.2] }], show_values: true }];
+    if (/table|baseline|characteristics|comparison|schedule|budget|adverse|disposition|gaps|risks|endpoints/.test(l)) return [{ type: "table", header: true, rows: [["", "Group A", "Group B"], ["Row one", "—", "—"], ["Row two", "—", "—"]] }];
+    if (/steps|design|pathway|timeline|process|journey|administration|approach|programme|plan|management/.test(l)) return [{ type: "steps", items: [{ title: "Step one", detail: S }, { title: "Step two", detail: S }, { title: "Step three", detail: S }] }];
+    if (/stat|key metrics|at a glance|summary|take-away|conclusion|value/.test(l)) return [{ type: "info", kind: "kpi", items: [{ t: "Key point", v: "00%", icon: "chart" }, { t: "Key point", v: "0.00", icon: "heart" }, { t: "Key point", v: "00", icon: "people" }] }];
+    if (/safety|tolerab|side effect/.test(l)) return [{ type: "bullets", items: ["Most common adverse events", "Serious adverse events", "Discontinuations"] }];
+    if (/question|discussion/.test(l)) return [{ type: "text", text: "A question for the audience to discuss." }];
+    if (/diagram|mechanism|cause|target/.test(l)) return [{ type: "info", kind: "steps", items: [{ t: "Target", icon: "pill" }, { t: "Effect", icon: "drop" }, { t: "Outcome", icon: "check" }] }];
+    return [{ type: "bullets", items: ["First point", "Second point", "Third point"] }];
+  };
+  const slides: Slide[] = plan.map((p, i): Slide => {
+    const title = p.replace(/\s*\(.*\)$/, "");
+    if (i === 0 || /^cover/i.test(p)) return { layout: "cover", kicker: name, title: name, subtitle: "Your topic, audience and date", background: "dark" };
+    if (/^references|contacts|where to learn more/i.test(p)) return { layout: "references", title };
+    if (/^section/i.test(p)) return { layout: "section", kicker: name, title: "Section title", background: "dark" };
+    if (/disclaimer|disclosure|objectives of the meeting|agenda|purpose/i.test(p)) return { layout: "content", kicker: S, title, blocks: [{ type: "bullets", items: ["First item", "Second item", "Third item"] }] };
+    return { layout: "content", kicker: S, title, blocks: block(p) };
+  });
+  return { title: name, client, theme, draft: false, slides };
+}

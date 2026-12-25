@@ -6,6 +6,8 @@ import { API_BASE, CATALOG, KEYED } from "@/lib/catalog";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
+export const maxDuration = 300;
+
 type Test = { server: string; tools: { name: string; description: string }[] };
 
 /** Admins connect libraries that offer an MCP server, such as a licensed database. Keys go to Supabase Vault. */
