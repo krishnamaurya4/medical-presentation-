@@ -69,7 +69,7 @@ export function demoDeck(org: string): Deck {
     theme: { main: "#1f6fb2", dark: "#0f2f57", accent: "#f2a541", light: "#f6f2ec", ink: "#13201f", heading_font: "Plus Jakarta Sans", body_font: "Inter" },
     slides: [
       { id: newId(), layout: "cover", kicker: "Scientific exchange · sample deck", title: "SGLT2 inhibitors: heart failure and kidney outcomes", subtitle: "Evidence from five randomised trials, with safety and references" },
-      { id: newId(), layout: "content", kicker: "Heart failure with reduced ejection fraction", title: "Dapagliflozin lowered worsening heart failure or cardiovascular death",
+      { id: newId(), layout: "two_column", kicker: "Heart failure with reduced ejection fraction", title: "Dapagliflozin lowered worsening heart failure or cardiovascular death",
         blocks: [{ type: "chart", kind: "column", title: "Patients with an event", unit: "%", show_values: true, labels: ["Dapagliflozin", "Placebo"], series: [{ name: "DAPA-HF", values: [16.3, 21.2] }] },
           { type: "stat", value: "0.74", label: `Hazard ratio, 95% CI 0.65 to 0.85 ${c(hf)}`, detail: "4744 patients, ejection fraction 40% or less" }],
         notes: "Primary outcome of DAPA-HF. Results were similar with and without diabetes." },
