@@ -32,7 +32,7 @@ PALETTES = {"teal and coral": ("#0d5c63", "#0b3f43", "#ff6b4a"), "clinical blue"
             "berry": ("#c94a6a", "#3f3239", "#e295b6"), "forest": ("#2e7d4f", "#183d2a", "#e0a526"),
             "slate": ("#3e5c76", "#1d2d44", "#ef8354"), "plum": ("#6c4ab6", "#2e1f57", "#f4a259")}
 FONTS = {"modern": ("Plus Jakarta Sans", "Inter"), "clean": ("Inter", "Inter"), "classic": ("Georgia", "Arial"), "office": ("Calibri", "Calibri")}
-WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user", "use_knowledge"}
+WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user", "use_knowledge", "set_template"}
 
 BLOCKS_HELP = (
     'Blocks: {"type":"text","text":"..."} | {"type":"bullets","items":["..."]} | {"type":"stat","value":"18%","label":"...","detail":"..."} | '
@@ -74,6 +74,8 @@ TOOLS = [
     _spec("use_knowledge", "Add library items to this project so the deck can cite them: a claim becomes accepted evidence with its approved wording, "
           "a reference or document becomes an included source. Returns the [[key]] to cite for each.",
           {"ids": {"type": "array", "items": {"type": "string"}}}, ["ids"]),
+    _spec("set_template", "Apply the deck template the person chose: a ready-made key from the list, or own:<id> for their own PowerPoint template.",
+          {"key": {"type": "string"}}, ["key"]),
     _spec("check_deck", "Run the deck checks: numbers against sources, citations, promotional wording, abbreviations, fair balance, text fit.", {}),
     _spec("update_brief", "Save fields of the project brief the person gave: objective, audience, country, cutoff, approved (approved indications), "
           "products, scope, slides.", {"fields": {"type": "object"}}, ["fields"]),
@@ -101,6 +103,10 @@ GUIDE = (
     "then check_deck and fix what you can. Tell them it's ready in the editor.\n"
     "- Ask the person (ask_user) before choices only they can make: including borderline sources, the audience, a change of scope. "
     "Don't ask about things you can decide.\n"
+    "- Before writing the deck, a template must be set. If the state says none is chosen, ask once with ask_user whether to use the company's own "
+    "PowerPoint template or a ready-made one: offer their own templates first, then the 3 ready-made ones that best fit the brief, as short options. "
+    "If they want to upload a new template of their own, tell them to use the Template step (step 0) and that you'll continue after. Apply the answer "
+    "with set_template. Follow the chosen template's slide plan and rules when you propose the outline and write the deck.\n"
     "- Start from the company's knowledge library: search_knowledge for the product and topic, and use_knowledge for approved claims and references "
     "that fit, before searching the libraries for what's missing. Reuse approved claim wording as it is. Follow every brand rule.\n"
     "- Edit with the deck tools; read a slide before you change it. Keep the safety slide and the references slide.\n"
@@ -331,12 +337,25 @@ class DeckState:
         return json.dumps([{**x, "slide": (x["slide"] + 1) if x["slide"] is not None else None} for x in f[:30]], ensure_ascii=False)
 
 
-async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: str, confidential: bool) -> str:
+def template_text(tpl: dict | None) -> str:
+    c = (tpl or {}).get("chosen")
+    if not c:
+        return ""
+    if c.get("own"):
+        return (f"Template: the company's own PowerPoint template '{c.get('name', '')}'. The slides are exported on its own layouts. "
+                f"{c.get('style', '')}").strip()
+    return (f"Template: {c.get('name', '')} (for {c.get('for', '')}). Follow this slide plan in order, one slide each, merging or skipping "
+            f"only where the evidence doesn't support a slide: " + " | ".join(c.get("plan") or []) +
+            ". Rules for this kind of deck: " + "; ".join(c.get("rules") or []) + ".")
+
+
+async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: str, confidential: bool, template: dict | None = None) -> str:
     """The whole deck from the evidence, checked slide by slide; a failing answer goes back to the model once."""
     ev = [e for e in st.evidence if e.get("review") != "Rejected"]
     if not ev:
         raise ValueError("There is no extracted evidence yet. Run extract_evidence first.")
-    n = max(4, min(int(n or brief.get("slides") or 9), 20))
+    chosen = (template or {}).get("chosen") or {}
+    n = max(4, min(int(n or brief.get("slides") or chosen.get("slides") or 9), 20))
     ev = sorted(ev, key=lambda e: not e.get("approved_wording"))
     items = [{"key": e["key"], "claim": e.get("claim"), "passage": e.get("passage"), **({"approved_wording": True} if e.get("approved_wording") else {})} for e in ev[:80]]
     msgs = [sys("Each slide makes one point. Headlines are full-sentence claims of at most 15 words. At most 40 words of body text per slide."),
@@ -347,8 +366,9 @@ async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: 
         "event rates, forest for hazard ratios), key numbers as stat or evidence cards, and lists as info tiles with icons; use a section divider "
         "between topics and a dark or grad background on the cover and section slides. Never put a long paragraph on a slide. " + BLOCKS_HELP + ' Reply with only JSON: {"slides":[{"layout":"...","kicker":"...",'
         '"title":"...","subtitle":"...","blocks":[...],"notes":"speaker notes"}]}'
-        "Evidence marked approved_wording is the company's approved claim: use its wording as it is. "
-        + (("\n\n" + st.rules_text()) if st.rules else "") +
+        "\nEvidence marked approved_wording is the company's approved claim: use its wording as it is. "
+        + (("\n\n" + template_text(template)) if chosen else "") +
+        (("\n\n" + st.rules_text()) if st.rules else "") +
         f"\n\nWhat the person asked for: {focus or 'a balanced scientific deck'}\n\nBrief:\n{json.dumps(brief, ensure_ascii=False)}"
         f"\n\nEvidence:\n{json.dumps(items, ensure_ascii=False)}")}]
 
@@ -401,19 +421,22 @@ async def add_diagram(router: Router, st: DeckState, number, subject: str, confi
     return f"Added a diagram to slide {number}."
 
 
-def _state_note(project: dict, st: DeckState, counts: dict) -> str:
-    b = {k: v for k, v in (project.get("brief") or {}).items() if k != "plan"}
+def _state_note(project: dict, st: DeckState, counts: dict, template: dict | None = None) -> str:
+    b = {k: v for k, v in (project.get("brief") or {}).items() if k not in ("plan", "template")}
+    tpl = template_text(template) if (template or {}).get("chosen") else (
+        "Template: none chosen yet. Choices (key: name): " + "; ".join(f"{t['key']}: {t['name']}" for t in ((template or {}).get("choices") or [])[:30])
+        if template is not None else "")
     plan = (project.get("brief") or {}).get("plan")
     picked = [k for k in st.knowledge if k.get("in_project")]
     lib = (f"Knowledge library: {len(st.knowledge)} approved items; {len(picked)} added to this project"
            + (": " + "; ".join(f"{k.get('kind')} '{str(k.get('title', ''))[:60]}' cite [[{k.get('key')}]]" for k in picked[:12]) if picked else "") + ".\n")
-    return (lib + (st.rules_text() + "\n" if st.rules else "") + f"Project: {project.get('name', '')} (status {project.get('status', '')}).\nBrief: {json.dumps(b, ensure_ascii=False)[:1500]}\n"
+    return ((tpl + "\n" if tpl else "") + lib + (st.rules_text() + "\n" if st.rules else "") + f"Project: {project.get('name', '')} (status {project.get('status', '')}).\nBrief: {json.dumps(b, ensure_ascii=False)[:1500]}\n"
             f"Search plan: {'made' if plan else 'not made yet'}. Sources: {json.dumps(counts)}. Extracted findings: {len(st.evidence)}.\n"
             f"Deck '{st.deck.get('title', '')}' now:\n{st.outline()}")
 
 
 async def step(router: Router, *, messages: list[dict], deck: dict, project: dict, sources: list[dict], evidence: list[dict],
-               confidential: bool, knowledge: list[dict] | None = None) -> dict:
+               confidential: bool, knowledge: list[dict] | None = None, template: dict | None = None) -> dict:
     st = DeckState(deck, sources, evidence, knowledge)
     counts: dict[str, int] = {}
     for s in sources:
@@ -425,7 +448,7 @@ async def step(router: Router, *, messages: list[dict], deck: dict, project: dic
     model = None
     t0 = time.monotonic()
     for rnd in range(MAX_ROUNDS):
-        msgs = [sys(GUIDE), {"role": "system", "content": "Current state, for this step only:\n" + _state_note(project, st, counts)},
+        msgs = [sys(GUIDE), {"role": "system", "content": "Current state, for this step only:\n" + _state_note(project, st, counts, template)},
                 *messages, *new]
         last = rnd == MAX_ROUNDS - 1 or time.monotonic() - t0 > STEP_SECONDS
         extra = {"tools": TOOLS, "tool_choice": "none" if last else "auto"}
@@ -460,7 +483,7 @@ async def step(router: Router, *, messages: list[dict], deck: dict, project: dic
                 if fn == "add_diagram":
                     out = await add_diagram(router, st, args.get("number"), str(args.get("subject", ""))[:600], confidential)
                 elif fn == "write_deck":
-                    out = await write_deck(router, st, project.get("brief") or {}, args.get("slides"), str(args.get("focus", ""))[:500], confidential)
+                    out = await write_deck(router, st, project.get("brief") or {}, args.get("slides"), str(args.get("focus", ""))[:500], confidential, template)
                 elif fn == "check_deck":
                     out = st.check()
                 elif fn in ("get_slides", "update_slide", "add_slide", "delete_slide", "move_slide", "set_design", "find_evidence", "read_sources", "search_knowledge"):

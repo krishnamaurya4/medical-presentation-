@@ -147,7 +147,7 @@ def footer(c: Ctx, sl, n: int, dark: bool):
 
 
 def watermark(c: Ctx, sl):
-    tb = add_text(c, sl, 1.2, 3.0, W - 2.4, 1.3, ["DRAFT · NOT MLR APPROVED"], size=54, bold=True, color="#f3cdc7",
+    tb = add_text(c, sl, 1.2, 3.0, W - 2.4, 1.3, ["DRAFT · NOT MLR APPROVED"], size=round(54 * W / 13.333), bold=True, color="#f3cdc7",
                   align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="Arial")
     tb.rotation = -18
     tb.name = "Draft mark"
@@ -443,8 +443,78 @@ def slide_refs(c, sl, s: Slide, y):
     add_text(c, sl, MX, y, W - 2 * MX, H - y - 0.7, paras, size=size, spacing=1.1)
 
 
-def build_pptx(deck: Deck, template: bytes | None = None) -> bytes:
-    """Build the file. With a template, slides use its slide size and its blank layout, so master logos stay."""
+def fill_placeholder(c: Ctx, ph, text: str):
+    """Put text with citation superscripts into a template's own placeholder, keeping its fonts and colours."""
+    tf = ph.text_frame
+    tf.clear()
+    para = tf.paragraphs[0]
+    for t, sup in _runs(text, c.order):
+        r = para.add_run()
+        r.text = t
+        if sup:
+            r.font._element.set("baseline", "30000")
+
+
+def _template_slide(c: Ctx, prs, lm: dict, s: Slide, n: int):
+    """One slide on the company's own layouts: their title boxes, master, logo and footer; our blocks in the body area."""
+    from pptx.enum.shapes import PP_PLACEHOLDER as P
+    kind = "cover" if s.layout == "cover" else "section" if s.layout == "section" else "content"
+    sl = prs.slides.add_slide(prs.slide_layouts[lm[kind]])
+    title_ph = sub_ph = None
+    for ph in list(sl.placeholders):
+        t = ph.placeholder_format.type
+        if t in (P.TITLE, P.CENTER_TITLE) and title_ph is None:
+            title_ph = ph
+        elif t == P.SUBTITLE and sub_ph is None and kind != "content":
+            sub_ph = ph
+        elif t in (P.DATE, P.FOOTER, P.SLIDE_NUMBER):
+            continue  # the master's own footer, date and number stay as the company set them
+        else:
+            ph._element.getparent().remove(ph._element)
+    if title_ph is not None:
+        fill_placeholder(c, title_ph, s.title)
+    if sub_ph is not None:
+        fill_placeholder(c, sub_ph, s.subtitle or (c.d.client if kind == "cover" else s.kicker))
+    elif kind != "content" and s.subtitle and title_ph is not None:
+        y = (title_ph.top + title_ph.height) / 914400 + 0.2
+        add_text(c, sl, title_ph.left / 914400, y, title_ph.width / 914400, 0.9, [s.subtitle], size=18)
+    if kind != "content":
+        return sl
+    if title_ph is None:
+        y = header(c, sl, s, False)
+        x, w = MX, W - 2 * MX
+    else:
+        x, w = title_ph.left / 914400, title_ph.width / 914400
+        y = (title_ph.top + title_ph.height) / 914400 + 0.2
+        if s.kicker:
+            add_text(c, sl, x, y, w, 0.3, [s.kicker.upper()], size=11, bold=True, color=mix(c.t.ink, "#ffffff", 0.4))
+            y += 0.38
+    bottom = H - 0.6
+    if s.layout == "references":
+        slide_refs(c, sl, s, y)
+    elif s.layout == "two_column" and len(s.blocks) > 1:
+        half = (w - 0.5) / 2
+        mid = math.ceil(len(s.blocks) / 2)
+        place_blocks(c, sl, s.blocks[:mid], x, y, half, bottom - y, False)
+        place_blocks(c, sl, s.blocks[mid:], x + half + 0.5, y, half, bottom - y, False)
+    elif s.blocks:
+        place_blocks(c, sl, s.blocks, x, y, w, bottom - y, False)
+    return sl
+
+
+def build_pptx(deck: Deck, template: bytes | None = None, use_layouts: bool = False) -> bytes:
+    """Build the file. With a template, slides take its size; with use_layouts they are built on its own layouts
+    (title slide, section header, title only), so its master, logo, fonts and footer stay. Without, its blank layout."""
+    global W, H
+    saved = (W, H)
+    try:
+        return _build(deck, template, use_layouts)
+    finally:
+        W, H = saved
+
+
+def _build(deck: Deck, template: bytes | None, use_layouts: bool) -> bytes:
+    global W, H
     slides = [s for s in deck.slides if not s.skip]
     texts = []
     for s in slides:
@@ -459,8 +529,22 @@ def build_pptx(deck: Deck, template: bytes | None = None) -> bytes:
         for sid in list(prs.slides._sldIdLst):
             prs.part.drop_rel(sid.rId)
             prs.slides._sldIdLst.remove(sid)
+        W, H = prs.slide_width / 914400, prs.slide_height / 914400
     blank = next((l for l in prs.slide_layouts if "blank" in l.name.lower()), prs.slide_layouts[len(prs.slide_layouts) - 1])
+    lm = None
+    if template and use_layouts:
+        from .template import layout_map
+        lm = layout_map(prs)
     for n, s in enumerate(slides, 1):
+        if lm is not None:
+            sl = _template_slide(c, prs, lm, s, n)
+            for e in s.elements:
+                element(c, sl, e, False)
+            if deck.draft:
+                watermark(c, sl)
+            if s.notes:
+                sl.notes_slide.notes_text_frame.text = s.notes
+            continue
         sl = prs.slides.add_slide(blank)
         for ph in list(sl.placeholders):
             ph._element.getparent().remove(ph._element)

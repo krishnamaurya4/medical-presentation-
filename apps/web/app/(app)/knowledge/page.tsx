@@ -1,3 +1,4 @@
+import { FileUpload } from "@/components/FileUpload";
 import { Submit } from "@/components/Submit";
 import { SlideView } from "@/components/SlideView";
 import { COLS, live, type Item } from "@/lib/knowledge";
@@ -75,7 +76,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             <label className="f wide">Wording or text<textarea name="body" rows={3} placeholder="The exact claim wording, the rule, or the note. For a document, leave this empty and upload the PDF." /></label>
             <label className="f">Reference: DOI or PubMed ID<input type="text" name="ref" placeholder="10.1056/NEJMoa1911303 or 31535829" /></label>
             <label className="f">Supporting passage<input type="text" name="passage" placeholder="The exact sentence from the source, for claims" /></label>
-            <label className="f">PDF (documents)<input type="file" name="file" accept="application/pdf" /></label>
+            <FileUpload orgId={c.org.id} folder="documents" accept="application/pdf" exts={["pdf"]} label="PDF (documents), up to 50 MB" autoSubmit={false} />
             <label className="f">Words to avoid (brand rules)<input type="text" name="avoid" placeholder="breakthrough, cure, game changer" /></label>
             <label className="f">Product<input type="text" name="product" placeholder="Brand or molecule" /></label>
             <label className="f">Therapy area<input type="text" name="area" placeholder="Heart failure" /></label>

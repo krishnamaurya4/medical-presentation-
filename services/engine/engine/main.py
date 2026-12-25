@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hmac
+
+import httpx
 import asyncio
 from typing import Any
 
@@ -153,6 +155,72 @@ class PoolIn(BaseModel):
 def pool(body: PoolIn):
     eff = [stats.Effect(e["label"], float(e["estimate"]), float(e["lower"]), float(e["upper"]), body.ratio) for e in body.effects]
     return {"pooled": stats.pool_fixed(eff), "forest": stats.forest_rows(eff)}
+
+
+async def fetch_file(url: str, limit: int = 60 * 1024 * 1024) -> bytes:
+    """Downloads a file the web app stored, from a short-lived signed Supabase Storage link only."""
+    from urllib.parse import urlparse
+    u = urlparse(url or "")
+    if u.scheme != "https" or not (u.hostname or "").endswith(".supabase.co") or "/storage/v1/object/sign/" not in u.path:
+        raise HTTPException(400, "Files can only come from the app's own storage.")
+    async with httpx.AsyncClient(timeout=60, follow_redirects=False) as cl:
+        r = await cl.get(url)
+    if r.status_code != 200:
+        raise HTTPException(400, f"The stored file couldn't be read ({r.status_code}). Try again.")
+    if len(r.content) > limit:
+        raise HTTPException(413, "The file is too big.")
+    return r.content
+
+
+class FileIn(BaseModel):
+    url: str
+
+
+@app.post("/template/analyze", dependencies=[Depends(auth)])
+async def template_analyze(body: FileIn):
+    """Reads an uploaded .pptx template: size, theme colours and fonts, logo, layouts and how its own slides are written."""
+    from .export.template import analyze, style_notes
+    data = await fetch_file(body.url)
+    try:
+        a = analyze(data)
+    except Exception as e:  # a corrupt or non-PowerPoint file
+        raise HTTPException(400, f"This doesn't look like a PowerPoint file (.pptx or .potx): {str(e)[:200]}")
+    a["style"] = style_notes(a)
+    return a
+
+
+@app.post("/pdf/read_url", dependencies=[Depends(auth)])
+async def pdf_read_url(body: FileIn):
+    data = await fetch_file(body.url)
+    out = read_pdf(data)
+    out["tables"] = read_tables(data)
+    return out
+
+
+class ExportIn(BaseModel):
+    deck: Deck
+    template_url: str = ""
+
+
+async def _template_bytes(url: str) -> bytes | None:
+    return await fetch_file(url) if url else None
+
+
+@app.post("/export/pptx_t", dependencies=[Depends(auth)])
+async def export_pptx_t(body: ExportIn):
+    """Export on the company's own PowerPoint template."""
+    data = build_pptx(body.deck, await _template_bytes(body.template_url), use_layouts=bool(body.template_url))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition": 'attachment; filename="deck.pptx"'})
+
+
+@app.post("/export/pdf_t", dependencies=[Depends(auth)])
+async def export_pdf_t(body: ExportIn):
+    try:
+        data = pptx_to_pdf(build_pptx(body.deck, await _template_bytes(body.template_url), use_layouts=bool(body.template_url)))
+    except PdfError as e:
+        raise HTTPException(503, str(e))
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="deck.pdf"'})
 
 
 @app.post("/export/pptx", dependencies=[Depends(auth)])
@@ -360,6 +428,7 @@ class ChatStepIn(PlanIn):
     sources: list[dict] = []
     evidence: list[dict] = []
     knowledge: list[dict] = []  # approved, unexpired library items and brand rules
+    template: dict | None = None  # {"chosen": {...}} or {"choices": [...]}
 
 
 @app.post("/agent/step", dependencies=[Depends(auth)])
@@ -369,7 +438,7 @@ async def agent_step(body: ChatStepIn):
     r = _router(body.routes, body.limit_usd)
     try:
         out = await step(r, messages=body.messages[-60:], deck=body.deck, project=body.project, sources=body.sources[:400],
-                         evidence=body.evidence[:600], confidential=body.confidential, knowledge=body.knowledge[:400])
+                         evidence=body.evidence[:600], confidential=body.confidential, knowledge=body.knowledge[:400], template=body.template)
     except RouteError as e:
         raise HTTPException(502, str(e))
     return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}

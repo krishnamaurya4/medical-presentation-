@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Deck } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { buildReferences } from "@/lib/refs";
+import { signedUrl } from "@/lib/files";
 import { supabaseServer } from "@/lib/supabase/server";
 
 /** Builds the file in the engine. Row-level security decides whether this user can read the deck at all. */
@@ -25,8 +26,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ deck
   let refs: Deck["references"] = base.references ?? {};
   try { refs = await buildReferences(d.project_id, base); } catch { /* keep the stored references if the engine can't format them */ }
   const spec: Deck = { ...base, references: refs, draft: !approved };
-  const r = await fetch(`${process.env.ENGINE_URL?.trim().replace(/\/$/, "")}/export/${fmt}`, {
-    method: "POST", headers: { "content-type": "application/json", "x-service-token": (process.env.ENGINE_TOKEN ?? "").trim().replace(/^["']|["']$/g, "") }, body: JSON.stringify(spec), cache: "no-store",
+  // On the company's own PowerPoint template, slides are built on its layouts so its master, logo and footer stay.
+  const tpl = (base as Deck & { template?: { kind: string; id?: string } }).template;
+  let templateUrl = "";
+  if (tpl?.kind === "own" && tpl.id) {
+    const { data: t } = await sb.from("deck_templates").select("file_path").eq("id", tpl.id).maybeSingle();
+    if (t) templateUrl = await signedUrl(t.file_path, 300);
+  }
+  const r = await fetch(`${process.env.ENGINE_URL?.trim().replace(/\/$/, "")}/export/${fmt}${templateUrl ? "_t" : ""}`, {
+    method: "POST", headers: { "content-type": "application/json", "x-service-token": (process.env.ENGINE_TOKEN ?? "").trim().replace(/^["']|["']$/g, "") },
+    body: JSON.stringify(templateUrl ? { deck: spec, template_url: templateUrl } : spec), cache: "no-store",
   });
   if (!r.ok) return NextResponse.json({ error: (await r.json().catch(() => ({}))).detail ?? "Export failed" }, { status: 502 });
   await sb.rpc("log_audit", { p_org: c.org.id, p_action: `export.${fmt}`, p_target: deck, p_detail: { version: d.version, draft: spec.draft } });

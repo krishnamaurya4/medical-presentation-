@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { engine } from "@/lib/engine";
+import { signedUrl } from "@/lib/files";
 import { getCtx } from "@/lib/org";
 import { useInProject, type Kind, type Rec } from "@/lib/knowledge";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -23,14 +24,8 @@ async function lookup(id: string): Promise<Rec | null> {
   return hit;
 }
 
-async function readPdf(f: File): Promise<{ text: string; title: string; doi: string; pages: number }> {
-  const base = process.env.ENGINE_URL?.trim();
-  if (!base) throw new Error("The web app doesn't know where the engine is (ENGINE_URL).");
-  const fd = new FormData();
-  fd.append("file", f, f.name || "upload.pdf");
-  const r = await fetch(base.replace(/\/$/, "") + "/pdf/read", { method: "POST", body: fd, headers: { "x-service-token": (process.env.ENGINE_TOKEN ?? "").trim() }, cache: "no-store" });
-  if (!r.ok) throw new Error(`The engine couldn't read the PDF (${r.status}).`);
-  return r.json();
+async function readPdf(path: string): Promise<{ text: string; title: string; doi: string; pages: number }> {
+  return engine("/pdf/read_url", { url: await signedUrl(path) });
 }
 
 export async function addItem(fd: FormData) {
@@ -46,12 +41,12 @@ export async function addItem(fd: FormData) {
     let source: Rec | null = null;
     const ref = String(fd.get("ref") ?? "").trim();
     if (ref && (kind === "claim" || kind === "reference")) source = await lookup(ref);
-    const file = fd.get("file");
-    if (kind === "document" && file instanceof File && file.size) {
-      if (file.size > 25 * 1024 * 1024) throw new Error("The PDF is over 25 MB.");
-      const pdf = await readPdf(file);
+    const path = String(fd.get("path") ?? "");
+    if (kind === "document" && path) {
+      if (!path.startsWith(`${c.org.id}/documents/`)) throw new Error("Upload the PDF again.");
+      const pdf = await readPdf(path);
       body = pdf.text.slice(0, 200000);
-      title ||= pdf.title || file.name.replace(/\.pdf$/i, "");
+      title ||= pdf.title || String(fd.get("path_name") ?? "").replace(/\.pdf$/i, "");
       if (pdf.doi && !source) { try { source = await lookup(pdf.doi); } catch {} }
     }
     if (kind === "reference" && source) { title ||= source.title.slice(0, 300); body ||= (source.abstract ?? "").slice(0, 20000); }

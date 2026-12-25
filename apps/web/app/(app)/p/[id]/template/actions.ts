@@ -1,0 +1,60 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { engine } from "@/lib/engine";
+import { signedUrl } from "@/lib/files";
+import type { Theme } from "@/lib/deck";
+import { applyTemplate } from "@/lib/template-apply";
+import { getCtx } from "@/lib/org";
+import { supabaseServer } from "@/lib/supabase/server";
+
+export type Analysis = {
+  size: [number, number]; colors: Record<string, string>; fonts: { heading: string; body: string }; theme: Theme;
+  use: Record<string, { index: number; name: string }>; logo: string | null; layouts: { index: number; name: string }[];
+  examples: { slides: number; titles: string[]; title_words: number | null; title_case: string | null; lines_per_slide: number | null };
+  warnings: string[]; style: string;
+};
+export type { Choice } from "@/lib/template-apply";
+
+const back = (id: string, q: string) => redirect(`/p/${id}/template?${q}`);
+
+/** Reads an uploaded PowerPoint template and keeps it for the whole organisation. */
+export async function addOwn(projectId: string, fd: FormData) {
+  const c = await getCtx();
+  let q = "";
+  try {
+    if (!c.can("edit")) throw new Error("Your role can't add templates.");
+    const path = String(fd.get("path") ?? "");
+    if (!path.startsWith(`${c.org.id}/templates/`) || !/\.pptx$/.test(path)) throw new Error("Upload a .pptx file first. If yours is a .potx, open it in PowerPoint and save it as .pptx.");
+    const a = await engine<Analysis>("/template/analyze", { url: await signedUrl(path) });
+    const name = (String(fd.get("name") ?? "").trim() || String(fd.get("path_name") ?? "").replace(/\.pptx$/i, "") || "Company template").slice(0, 120);
+    const sb = await supabaseServer();
+    const { data, error } = await sb.from("deck_templates").insert({ org_id: c.org.id, name, file_path: path, analysis: a, created_by: c.userId }).select("id").single();
+    if (error || !data) throw new Error(error?.message ?? "Not saved");
+    await sb.rpc("log_audit", { p_org: c.org.id, p_action: "template.add", p_target: data.id, p_detail: { name } });
+    q = `added=${data.id}`;
+  } catch (e) { q = `err=${encodeURIComponent((e as Error).message)}`; }
+  revalidatePath(`/p/${projectId}/template`);
+  back(projectId, q);
+}
+
+/** Applies a template to the project: the agents follow its slide plan, and the deck takes its look. */
+export async function chooseTemplate(projectId: string, choice: { kind: "builtin"; key: string } | { kind: "own"; id: string }) {
+  let q = "";
+  try {
+    const picked = await applyTemplate(projectId, choice);
+    q = `ok=${encodeURIComponent(`Using "${picked.name}". The agents follow its slide plan, and the slides take its look.`)}`;
+  } catch (e) { q = `err=${encodeURIComponent((e as Error).message)}`; }
+  revalidatePath(`/p/${projectId}`, "layout");
+  back(projectId, q);
+}
+
+export async function removeOwn(projectId: string, id: string) {
+  await getCtx();
+  const sb = await supabaseServer();
+  const { data: t } = await sb.from("deck_templates").select("file_path").eq("id", id).single();
+  const { error, count } = await sb.from("deck_templates").delete({ count: "exact" }).eq("id", id);
+  if (!error && count && t) await sb.storage.from("files").remove([t.file_path]);
+  revalidatePath(`/p/${projectId}/template`);
+  back(projectId, error || !count ? `err=${encodeURIComponent(error?.message ?? "Only the person who added it, or an admin, can remove it.")}` : "ok=Removed.");
+}

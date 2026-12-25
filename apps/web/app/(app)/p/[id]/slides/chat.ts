@@ -6,6 +6,7 @@ import { getCtx } from "@/lib/org";
 import { extractCore, makePlanCore, routing, runSearchCore, screenCore } from "@/lib/research";
 import { supabaseServer } from "@/lib/supabase/server";
 import { forAgents, useInProject } from "@/lib/knowledge";
+import { applyTemplate, templateForAgents } from "@/lib/template-apply";
 
 /** The chat beside the slides. The browser calls send, then step until done; each call is short so nothing times out,
  *  and the person sees every step as it happens. Deck changes go back to the editor, so Undo and autosave work as usual. */
@@ -22,10 +23,11 @@ async function ctx(deckId: string) {
   const c = await getCtx();
   if (!c.can("edit") || !c.can("agents")) throw new Error("Your role can't use the chat to change decks. Ask an admin for edit and agent access.");
   const sb = await supabaseServer();
-  const { data: d } = await sb.from("decks").select("id,project_id,projects(name,brief,status,confidential)").eq("id", deckId).single();
+  const { data: d } = await sb.from("decks").select("id,project_id,spec,projects(name,brief,status,confidential)").eq("id", deckId).single();
   if (!d) throw new Error("Deck not found, or your role can't open it.");
   const p = d.projects as unknown as { name: string; brief: Record<string, unknown>; status: string; confidential: boolean };
-  return { c, sb, projectId: d.project_id as string, project: p };
+  const saved = (d.spec ?? {}) as { theme?: Deck["theme"]; template?: unknown };
+  return { c, sb, projectId: d.project_id as string, project: p, saved };
 }
 
 async function load(sb: Awaited<ReturnType<typeof supabaseServer>>, deckId: string): Promise<Row> {
@@ -62,13 +64,18 @@ async function context(sb: Awaited<ReturnType<typeof supabaseServer>>, projectId
 
 const LABEL: Record<string, string> = { update_brief: "Brief agent: saving the brief", make_search_plan: "Planning agent: making the search plan", run_search: "Research agent: searching the libraries",
   screen_sources: "Screening agent: screening the sources", extract_evidence: "Evidence agent: extracting findings with exact passages",
-  use_knowledge: "Knowledge agent: adding library items to the project" };
-const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent", use_knowledge: "Knowledge agent" };
+  use_knowledge: "Knowledge agent: adding library items to the project", set_template: "Design agent: applying the template" };
+const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent", use_knowledge: "Knowledge agent", set_template: "Design agent" };
 
 /** Runs one research tool with the person's own access and returns what the model should know. */
 async function runTool(projectId: string, p: Pending, model: string): Promise<{ result: unknown; line: string }> {
   const a = p.args ?? {};
   switch (p.name) {
+    case "set_template": {
+      const k = String(a.key ?? "");
+      const picked = await applyTemplate(projectId, k.startsWith("own:") ? { kind: "own", id: k.slice(4) } : { kind: "builtin", key: k });
+      return { result: { template: picked.name, note: "Saved. The deck's look changed; follow this template's slide plan when writing." }, line: `set the template to ${picked.name}` };
+    }
     case "use_knowledge": {
       const sb = await supabaseServer();
       const c = await getCtx();
@@ -138,11 +145,14 @@ export async function chatSend(deckId: string, text: string, deck: Deck, model =
 
 export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<ChatOut> {
   try {
-    const { c, sb, projectId, project } = await ctx(deckId);
+    const { c, sb, projectId, project, saved } = await ctx(deckId);
+    // A template chosen on the Template step, or in this chat, wins over an older copy of the deck in the browser.
+    if (saved.template && JSON.stringify(saved.template) !== JSON.stringify((deck as { template?: unknown }).template)) deck = { ...deck, theme: saved.theme, template: saved.template } as Deck;
     const row = await load(sb, deckId);
     // 1. Research tools the model asked for last time run now, one call each, with the person's access.
     if (row.pending?.length) {
       const rest: Pending[] = [];
+      const p_ran = row.pending.map((x) => x.name);
       for (const p of row.pending) {
         if (p.name === "ask_user") {
           const q = String(p.args?.question ?? "").slice(0, 500);
@@ -164,14 +174,20 @@ export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<
       }
       row.pending = rest;
       await store(sb, deckId, c.userId, row);
-      return { ok: true, display: row.display, deck: null, done: rest.length > 0 };
+      let restyled: Deck | null = null;
+      if ((row.pending ?? []).length === 0 && p_ran.includes("set_template")) {
+        const { data: d2 } = await sb.from("decks").select("spec").eq("id", deckId).single();
+        const sp = (d2?.spec ?? {}) as { theme?: Deck["theme"]; template?: unknown };
+        restyled = { ...deck, theme: sp.theme, template: sp.template } as Deck;
+      }
+      return { ok: true, display: row.display, deck: restyled, done: rest.length > 0 };
     }
     // 2. Otherwise one model step: deck tools run in the engine; research tools come back as pending.
     const { sources, evidence } = await context(sb, projectId);
     const r = await engine<{ messages: Msg[]; deck: Deck | null; pending: Pending[]; reply: string | null; actions: string[];
       calls: { task: string; model: string; cost_usd: number; ok: boolean }[] }>("/agent/step", {
       messages: recent(row.messages), deck, project: { name: project.name, status: project.status, brief: project.brief },
-      sources, evidence, knowledge: await forAgents(sb, c.org.id, projectId), brief: {}, confidential: project.confidential ?? true, ...(await routing(c.org.id, { agent: model, write: model })),
+      sources, evidence, knowledge: await forAgents(sb, c.org.id, projectId), template: await templateForAgents(c.org.id, project.brief ?? {}), brief: {}, confidential: project.confidential ?? true, ...(await routing(c.org.id, { agent: model, write: model })),
     });
     row.messages.push(...r.messages);
     for (const a of r.actions) row.display.push({ role: "step", text: a, at: now() });
