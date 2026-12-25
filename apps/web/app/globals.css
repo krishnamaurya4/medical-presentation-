@@ -461,10 +461,10 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 /* chat beside the slides */
 .chatlog{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;padding:2px 2px 6px}
 .cmsg{border-radius:14px;padding:9px 12px;font-size:14px;line-height:1.5;max-width:94%}
-.cmsg.me{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:4px}
+.cmsg.mine{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:4px}
 .cmsg.ai{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
 .cstep{font-size:12.5px;color:var(--mute);padding:0 4px}.cstep.bad{color:var(--coral)}
-.chat textarea{width:100%}
+.cpanel textarea{width:100%}
 
 /* project steps */
 .ptabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:20px;border-bottom:1px solid var(--line)}
@@ -474,3 +474,18 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 .skel .sk{background:linear-gradient(90deg,var(--panel) 0%,var(--line) 50%,var(--panel) 100%);background-size:200% 100%;border-radius:10px;animation:sk 1.2s ease-in-out infinite}
 @keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.skel .sk{animation:none}}
+.me button>span:last-child{min-width:0}.me button>span:last-child>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail{overflow-x:hidden}
+.sl .ch svg{min-height:15cqw}
+/* evidence list */
+.evl{display:grid;gap:10px}
+.evr{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:12px 14px}
+.evh{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+.evs{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.evs .wrapb{display:flex;gap:6px}
+.evr form{display:inline}
+.fnd{margin-top:10px;display:grid;gap:8px;border-top:1px dashed var(--line);padding-top:10px}
+.fi2{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;font-size:14px}
+.fi2 blockquote{margin:4px 0 0;padding:6px 10px;border-left:3px solid var(--brand);background:var(--panel);border-radius:6px;color:var(--mute);font-size:13px}
+.fi2.rej{opacity:.55}
+@media(max-width:720px){.evh,.fi2{flex-direction:column}.evs{align-items:flex-start}}

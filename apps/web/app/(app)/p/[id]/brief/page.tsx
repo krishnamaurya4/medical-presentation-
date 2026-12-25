@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Submit } from "@/components/Submit";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -44,7 +45,7 @@ export default async function Brief({ params, searchParams }: { params: Promise<
         </label>
       ))}
       <label className="tog"><input type="checkbox" name="confidential" defaultChecked={p?.confidential ?? true} /> This project holds confidential data. Free AI models are never used for it.</label>
-      <div><button className="pri" disabled={!c.can("edit")}>Save brief</button></div>
+      <div><Submit className="pri" disabled={!c.can("edit")} busy="Saving…">Save brief</Submit></div>
     </form>
   );
 }

@@ -650,14 +650,14 @@ function ChatPanel({ deckId, deck, change, initial, mp, go }: { deckId: string; 
 
   const last = lines[lines.length - 1];
   return (
-    <div className="chat">
+    <div className="cpanel">
       <h5 style={{ marginTop: 6 }}>Build and edit with Claude</h5>
       <div className="chatlog" aria-live="polite">
         {!lines.length && <div className="tip">Tell Claude what you need. It can save the brief, search the libraries, screen sources, extract findings and write or change slides.
           Every number is checked against its source, and the deck stays a draft until MLR approval.</div>}
         {lines.map((l, i) => l.role === "step" || l.role === "error"
           ? <div key={i} className={"cstep" + (l.role === "error" ? " bad" : "")}>{l.role === "error" ? "⚠ " : "✓ "}{l.text}</div>
-          : <div key={i} className={"cmsg " + (l.role === "user" ? "me" : "ai")}>
+          : <div key={i} className={"cmsg " + (l.role === "user" ? "mine" : "ai")}>
               <div style={{ whiteSpace: "pre-wrap" }}>{l.text}</div>
               {l.role === "question" && l === last && !busy && !!l.options?.length && <div className="wrapb" style={{ marginTop: 8 }}>{l.options.map((o) => <button key={o} className="sm" onClick={() => send(o)}>{o}</button>)}</div>}
             </div>)}

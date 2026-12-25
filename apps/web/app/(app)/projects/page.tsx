@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Submit } from "@/components/Submit";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { createDemo, createFolder, createProject } from "./actions";
@@ -24,7 +25,7 @@ export default async function Projects({ searchParams }: { searchParams: SP }) {
   return (
     <>
       <div className="head"><div><h2>Projects</h2><span className="note">Each study or deck is its own project</span></div>
-        {c.can("create") && !(all ?? []).some((p) => p.name.startsWith("Demo:")) && <form action={createDemo}><button className="sm">Try the demo project</button></form>}</div>
+        {c.can("create") && !(all ?? []).some((p) => p.name.startsWith("Demo:")) && <form action={createDemo}><Submit className="sm" busy="Making the demo…">Try the demo project</Submit></form>}</div>
       <div className="pj">
         <div className="ftree">
           <Link className={!f.folder ? "on" : ""} href="/projects"><span>All projects</span><span>{all?.length ?? 0}</span></Link>
@@ -61,7 +62,7 @@ export default async function Projects({ searchParams }: { searchParams: SP }) {
               <label className="f">Study or product<input type="text" name="study" /></label>
               <label className="f">Team<input type="text" name="team" /></label>
               <label className="f">Folder<select name="folder" defaultValue={f.folder ?? ""}><option value="">None</option>{tree.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-              <button className="pri">Create project</button>
+              <Submit className="pri" busy="Creating…">Create project</Submit>
             </form>
           )}
         </div>

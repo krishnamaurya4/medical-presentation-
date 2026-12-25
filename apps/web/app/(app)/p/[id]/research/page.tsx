@@ -1,5 +1,6 @@
 import { ModelSelect } from "@/components/ModelSelect";
-import { LIBS, type Plan } from "@/lib/libraries";
+import { Submit } from "@/components/Submit";
+import { libName, LIBS, type Plan } from "@/lib/libraries";
 import { modelChoices } from "@/lib/models";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -35,7 +36,7 @@ export default async function Research({ params, searchParams }: { params: Promi
           <p className="note" style={{ marginTop: -6 }}>Claude turns the brief into concepts, MeSH terms and one query per library. You can edit each query before it runs.</p>
           <form action={makePlan.bind(null, id)} style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
             <div style={{ minWidth: 260 }}><ModelSelect choices={choices} task="terms" confidential={p?.confidential ?? true} /></div>
-            <button className={plan ? "sm" : "pri"} disabled={!can}>{plan ? "Make a new plan" : "Make the search plan"}</button>
+            <Submit className={plan ? "sm" : "pri"} disabled={!can} busy="Planning… about a minute">{plan ? "Make a new plan" : "Make the search plan"}</Submit>
           </form>
           {plan && (
             <>
@@ -62,7 +63,7 @@ export default async function Research({ params, searchParams }: { params: Promi
               </details>
             ))}
             <p className="note" style={{ margin: 0 }}>Searches run in Python through each library&apos;s own API. Duplicates are merged and clear matches are screened in code; borderline records are screened by Claude on the Evidence tab.</p>
-            <div><button className="pri" disabled={!can}>Run searches</button></div>
+            <div><Submit className="pri" disabled={!can} busy="Searching the libraries…">Run searches</Submit></div>
           </form>
         )}
         <form action={runExplore.bind(null, id)} className="box" style={{ display: "grid", gap: 10 }}>
@@ -75,7 +76,7 @@ export default async function Research({ params, searchParams }: { params: Promi
           {!(libs ?? []).length && c.can("integ") && <p className="note" style={{ margin: 0 }}>To add your own licensed libraries, go to Libraries in the side menu.</p>}
           <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
             <div style={{ minWidth: 260 }}><ModelSelect choices={choices} task="explore" confidential={p?.confidential ?? true} /></div>
-            <button className="pri" disabled={!can}>Run the explore agent</button>
+            <Submit className="pri" disabled={!can} busy="Exploring… 1 to 4 minutes">Run the explore agent</Submit>
           </div>
           <p className="note" style={{ margin: 0 }}>Takes 1 to 4 minutes. It costs more than the plain searches, usually under a dollar with Claude Sonnet.</p>
         </form>
@@ -85,7 +86,7 @@ export default async function Research({ params, searchParams }: { params: Promi
         <p className="note" style={{ marginTop: -6 }}>{count ?? 0} unique records kept so far. Every query is saved exactly as sent, so a reviewer can rerun it.</p>
         {(searches ?? []).length ? (searches ?? []).map((s, i) => (
           <div className="flag" key={i} style={{ display: "block" }}>
-            <b>{s.library}</b> <span className="note">{s.total} found · {s.retrieved} retrieved · {new Date(s.ran_at).toLocaleString("en-GB")}</span>
+            <b>{libName(s.library)}</b> <span className="note">{s.total} found · {s.retrieved} retrieved · {new Date(s.ran_at).toLocaleString("en-GB")}</span>
             <pre style={{ whiteSpace: "pre-wrap", font: "12.5px/1.5 ui-monospace,Menlo,monospace", background: "var(--panel)", borderRadius: 8, padding: 8, margin: "6px 0 0" }}>{s.query}</pre>
           </div>
         )) : <p className="note">No searches yet.</p>}
