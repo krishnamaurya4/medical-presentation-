@@ -244,6 +244,10 @@ function Design({ deck, slide, theme, setTheme, setSlide, change, perms, dup, mo
   const dis = !perms.edit;
   return (
     <div>
+      <h5>Deck details</h5>
+      <label className="f">Deck title<input type="text" disabled={dis} value={deck.title} maxLength={150} onChange={(e) => change((d) => ({ ...d, title: e.target.value }))} placeholder="Shown in exports and the file's properties" /></label>
+      <label className="f">Company on the slides<input type="text" disabled={dis} value={deck.client} maxLength={80} onChange={(e) => change((d) => ({ ...d, client: e.target.value }))} placeholder="Company or client name" /></label>
+      <label className="f">Footer text<input type="text" disabled={dis} value={deck.footer ?? "For scientific exchange only"} maxLength={120} onChange={(e) => change((d) => ({ ...d, footer: e.target.value }))} /></label>
       <h5>Colours</h5>
       <div className="sw">{PALETTES.map(([n, m, d, a]) => (
         <button key={n} disabled={dis} className={theme.main === m && theme.accent === a ? "on" : ""} onClick={() => setTheme({ main: m, dark: d, accent: a })}>

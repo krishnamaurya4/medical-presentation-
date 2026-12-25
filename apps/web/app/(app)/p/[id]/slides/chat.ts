@@ -7,6 +7,7 @@ import { extractCore, makePlanCore, routing, runSearchCore, screenCore } from "@
 import { supabaseServer } from "@/lib/supabase/server";
 import { forAgents, useInProject } from "@/lib/knowledge";
 import { applyTemplate, templateForAgents } from "@/lib/template-apply";
+import { renameProject } from "@/app/(app)/projects/actions";
 
 /** The chat beside the slides. The browser calls send, then step until done; each call is short so nothing times out,
  *  and the person sees every step as it happens. Deck changes go back to the editor, so Undo and autosave work as usual. */
@@ -64,13 +65,18 @@ async function context(sb: Awaited<ReturnType<typeof supabaseServer>>, projectId
 
 const LABEL: Record<string, string> = { update_brief: "Brief agent: saving the brief", make_search_plan: "Planning agent: making the search plan", run_search: "Research agent: searching the libraries",
   screen_sources: "Screening agent: screening the sources", extract_evidence: "Evidence agent: extracting findings with exact passages",
-  use_knowledge: "Knowledge agent: adding library items to the project", set_template: "Design agent: applying the template" };
-const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent", use_knowledge: "Knowledge agent", set_template: "Design agent" };
+  use_knowledge: "Knowledge agent: adding library items to the project", set_template: "Design agent: applying the template", rename_project: "Planning agent: naming the project" };
+const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent", use_knowledge: "Knowledge agent", set_template: "Design agent", rename_project: "Planning agent" };
 
 /** Runs one research tool with the person's own access and returns what the model should know. */
 async function runTool(projectId: string, p: Pending, model: string): Promise<{ result: unknown; line: string }> {
   const a = p.args ?? {};
   switch (p.name) {
+    case "rename_project": {
+      const r = await renameProject(projectId, String(a.name ?? ""));
+      if (!r.ok) throw new Error(r.error ?? "Not renamed");
+      return { result: { renamed_to: String(a.name ?? "").trim() }, line: `renamed the project to "${String(a.name ?? "").trim().slice(0, 80)}"` };
+    }
     case "set_template": {
       const k = String(a.key ?? "");
       const picked = await applyTemplate(projectId, k.startsWith("own:") ? { kind: "own", id: k.slice(4) } : { kind: "builtin", key: k });

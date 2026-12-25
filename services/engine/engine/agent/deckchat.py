@@ -32,7 +32,7 @@ PALETTES = {"teal and coral": ("#0d5c63", "#0b3f43", "#ff6b4a"), "clinical blue"
             "berry": ("#c94a6a", "#3f3239", "#e295b6"), "forest": ("#2e7d4f", "#183d2a", "#e0a526"),
             "slate": ("#3e5c76", "#1d2d44", "#ef8354"), "plum": ("#6c4ab6", "#2e1f57", "#f4a259")}
 FONTS = {"modern": ("Plus Jakarta Sans", "Inter"), "clean": ("Inter", "Inter"), "classic": ("Georgia", "Arial"), "office": ("Calibri", "Calibri")}
-WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user", "use_knowledge", "set_template"}
+WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user", "use_knowledge", "set_template", "rename_project"}
 
 BLOCKS_HELP = (
     'Blocks: {"type":"text","text":"..."} | {"type":"bullets","items":["..."]} | {"type":"stat","value":"18%","label":"...","detail":"..."} | '
@@ -76,6 +76,8 @@ TOOLS = [
           {"ids": {"type": "array", "items": {"type": "string"}}}, ["ids"]),
     _spec("set_template", "Apply the deck template the person chose: a ready-made key from the list, or own:<id> for their own PowerPoint template.",
           {"key": {"type": "string"}}, ["key"]),
+    _spec("rename_project", "Give the project and its deck a short, clear name (3 to 8 words), such as 'Dapagliflozin in HFrEF: MSL deck'.",
+          {"name": {"type": "string"}}, ["name"]),
     _spec("check_deck", "Run the deck checks: numbers against sources, citations, promotional wording, abbreviations, fair balance, text fit.", {}),
     _spec("update_brief", "Save fields of the project brief the person gave: objective, audience, country, cutoff, approved (approved indications), "
           "products, scope, slides.", {"fields": {"type": "object"}}, ["fields"]),
@@ -107,6 +109,8 @@ GUIDE = (
     "PowerPoint template or a ready-made one: offer their own templates first, then the 3 ready-made ones that best fit the brief, as short options. "
     "If they want to upload a new template of their own, tell them to use the Template step (step 0) and that you'll continue after. Apply the answer "
     "with set_template. Follow the chosen template's slide plan and rules when you propose the outline and write the deck.\n"
+    "- If the project's name is just the start of the person's first message, or is vague, rename it once with rename_project as soon as you "
+    "know the topic and audience. Rename again only when the person asks.\n"
     "- Start from the company's knowledge library: search_knowledge for the product and topic, and use_knowledge for approved claims and references "
     "that fit, before searching the libraries for what's missing. Reuse approved claim wording as it is. Follow every brand rule.\n"
     "- Edit with the deck tools; read a slide before you change it. Keep the safety slide and the references slide.\n"

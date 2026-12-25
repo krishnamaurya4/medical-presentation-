@@ -123,7 +123,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <select name="project" aria-label="Project" defaultValue=""><option value="" disabled>Use in a project…</option>{(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
                       <Submit className="sm" busy="Adding…">Add</Submit>
                     </form>)}
-                  {i.status === "draft" && <form action={removeItem.bind(null, i.id)}><Submit className="sm" busy="Deleting…">Delete draft</Submit></form>}
+                  {i.status === "draft" && <form action={removeItem.bind(null, i.id)}><Submit className="sm danger" busy="Deleting…" confirm="Delete this draft from the library?">Delete draft</Submit></form>}
                 </div>
 
                 {c.can("edit") && i.kind !== "slide" && (

@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { SlideView } from "@/components/SlideView";
 import { Submit } from "@/components/Submit";
+import { covers } from "@/lib/covers";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { createDemo } from "../projects/actions";
@@ -18,6 +20,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const sb = await supabaseServer();
   const { data: recent } = await sb.from("projects").select("id,name,industry,status,updated_at").order("updated_at", { ascending: false }).limit(6);
   const hasDemo = (recent ?? []).some((p) => p.name.startsWith("Demo:"));
+  const cv = await covers((recent ?? []).map((p) => p.id));
   return (
     <div className="home">
       <div className="hero">
@@ -41,10 +44,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       <div className="homegrid">
         <div className="box">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h3 style={{ margin: 0 }}>Recent projects</h3><Link href="/projects">All projects</Link></div>
-          {(recent ?? []).length ? (recent ?? []).map((p) => (
-            <Link key={p.id} href={`/p/${p.id}/chat`} className="fi" style={{ display: "flex", justifyContent: "space-between", textDecoration: "none", color: "inherit", marginTop: 8 }}>
-              <span><b>{p.name}</b><span className="note"> · {p.industry} · {new Date(p.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span></span><span className="chip t">{p.status}</span>
-            </Link>)) : <p className="note">No projects yet. Start one above.</p>}
+          {(recent ?? []).length ? <div className="recent">{(recent ?? []).map((p) => (
+            <Link key={p.id} href={`/p/${p.id}/chat`} className="pcard" style={{ textDecoration: "none", color: "inherit" }}>
+              <div className="pthumb">{cv[p.id] ? <div className="gcell"><SlideView deck={cv[p.id]} index={0} /></div> : <div className="pblank"><span>No slides yet</span></div>}</div>
+              <div className="pbody"><span className="pname">{p.name}</span></div>
+              <div className="pfoot"><span className="chip t">{p.status}</span><span className="note">{new Date(p.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span></div>
+            </Link>))}</div> : <p className="note">No projects yet. Start one above.</p>}
           {!hasDemo && c.can("create") && <form action={createDemo} style={{ marginTop: 10 }}><Submit className="sm" busy="Making the demo…">Try the demo project</Submit></form>}
         </div>
         <div className="box">

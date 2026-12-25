@@ -5,7 +5,7 @@ import { FONTS, PALETTES, type Deck, type Theme } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
 import { GROUPS, TEMPLATES, type Tpl } from "@/lib/templates";
-import { addOwn, chooseTemplate, removeOwn, type Analysis, type Choice } from "./actions";
+import { addOwn, chooseTemplate, removeOwn, renameOwn, type Analysis, type Choice } from "./actions";
 
 function themeOf(t: Tpl): Theme {
   const p = PALETTES.find((x) => x[0] === t.palette) ?? PALETTES[0], f = FONTS.find((x) => x[0] === t.fonts) ?? FONTS[0];
@@ -55,7 +55,9 @@ export default async function Template({ params, searchParams }: { params: Promi
             </div>
             <div className="wrapb">
               {!on && <form action={chooseTemplate.bind(null, id, { kind: "own", id: t.id })}><Submit className="sm pri" disabled={!edit} busy="Applying…">Use this</Submit></form>}
-              {(t.created_by === c.userId || c.can("templates")) && <form action={removeOwn.bind(null, id, t.id)}><Submit className="sm" busy="Removing…">Remove</Submit></form>}
+              {edit && <details className="fedit" style={{ margin: 0 }}><summary>Rename</summary>
+                <form action={renameOwn.bind(null, id, t.id)} className="wrapb" style={{ marginTop: 6 }}><input type="text" name="name" defaultValue={t.name} aria-label="Template name" /><Submit className="sm" busy="Saving…">Save</Submit></form></details>}
+              {(t.created_by === c.userId || c.can("templates")) && <form action={removeOwn.bind(null, id, t.id)}><Submit className="sm danger" busy="Removing…" confirm={`Delete the template "${t.name}"? Projects using it go back to the standard look.`}>Delete</Submit></form>}
             </div>
           </div>); })}
         {edit && <form action={addOwn.bind(null, id)} className="kbform" style={{ marginTop: 10 }}>

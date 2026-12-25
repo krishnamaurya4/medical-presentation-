@@ -58,3 +58,16 @@ export async function removeOwn(projectId: string, id: string) {
   revalidatePath(`/p/${projectId}/template`);
   back(projectId, error || !count ? `err=${encodeURIComponent(error?.message ?? "Only the person who added it, or an admin, can remove it.")}` : "ok=Removed.");
 }
+
+export async function renameOwn(projectId: string, id: string, fd: FormData) {
+  await getCtx();
+  const name = String(fd.get("name") ?? "").trim().slice(0, 120);
+  const sb = await supabaseServer();
+  const { error, count } = name ? await sb.from("deck_templates").update({ name }, { count: "exact" }).eq("id", id) : { error: null, count: 0 };
+  if (!error && count) {
+    const { data: ps } = await sb.from("projects").select("id,brief").eq("brief->template->>id", id);
+    for (const p of ps ?? []) await sb.from("projects").update({ brief: { ...(p.brief as object), template: { kind: "own", id, name } } }).eq("id", p.id);
+  }
+  revalidatePath(`/p/${projectId}`, "layout");
+  back(projectId, error || !count ? `err=${encodeURIComponent(error?.message ?? "Give it a name. Your role may not be able to rename it.")}` : `ok=${encodeURIComponent(`Renamed to "${name}".`)}`);
+}
