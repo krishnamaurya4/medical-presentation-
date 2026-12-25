@@ -25,8 +25,10 @@ from .pdfread import read_pdf, read_tables
 app = FastAPI(title="LuminaMed engine", version=__version__)
 
 
-def auth(x_service_token: str = Header(default="")):
+async def auth(x_service_token: str = Header(default=""), x_ai_key: str = Header(default="")):
     s = get_settings()
+    from .llm.router import ORG_AI_KEY
+    ORG_AI_KEY.set(x_ai_key.strip() if x_ai_key.strip().startswith("sk-") else "")
     tok = s.service_token.strip().strip('"').strip("'")
     x_service_token = (x_service_token or "").strip().strip('"').strip("'")
     if not tok:
@@ -43,6 +45,23 @@ def health():
     s = get_settings()
     return {"ok": True, "version": __version__, "openrouter": bool(s.openrouter_api_key), "pdf_export": bool(soffice()),
             "libraries": sorted(LIBRARIES)}
+
+
+@app.get("/llm/credits", dependencies=[Depends(auth)])
+async def llm_credits():
+    """The OpenRouter key in use for this request (the organisation's, or the engine's), and what's left on it."""
+    from .llm.router import ORG_AI_KEY
+    s = get_settings()
+    key = ORG_AI_KEY.get() or s.openrouter_api_key
+    if not key:
+        return {"key": "none"}
+    async with httpx.AsyncClient(base_url=s.openrouter_base_url, timeout=20) as cl:
+        r = await cl.get("/key", headers={"Authorization": f"Bearer {key}"})
+    if r.status_code != 200:
+        return {"key": "org" if ORG_AI_KEY.get() else "engine", "ok": False, "error": f"OpenRouter answered {r.status_code}"}
+    d = (r.json() or {}).get("data") or {}
+    return {"key": "org" if ORG_AI_KEY.get() else "engine", "ok": True, "label": d.get("label", ""), "usage": d.get("usage"),
+            "limit": d.get("limit"), "limit_remaining": d.get("limit_remaining"), "is_free_tier": d.get("is_free_tier")}
 
 
 @app.get("/libraries")
@@ -195,6 +214,56 @@ async def pdf_read_url(body: FileIn):
     out = read_pdf(data)
     out["tables"] = read_tables(data)
     return out
+
+
+class ReadIn(BaseModel):
+    url: str
+    name: str = ""
+
+
+def _docx_text(data: bytes) -> str:
+    import io as _io, re as _re, zipfile
+    with zipfile.ZipFile(_io.BytesIO(data)) as z:
+        xml = z.read("word/document.xml").decode("utf8", "ignore")
+    paras = [_re.sub(r"<[^>]+>", "", p) for p in _re.findall(r"<w:p[ >].*?</w:p>", xml, _re.S)]
+    import html as _h
+    return "\n".join(_h.unescape(p) for p in paras if p.strip())
+
+
+def _pptx_text(data: bytes) -> tuple[str, int]:
+    import io as _io
+    from pptx import Presentation
+    prs = Presentation(_io.BytesIO(data))
+    out = []
+    for i, sl in enumerate(prs.slides, 1):
+        bits = [sh.text_frame.text.strip() for sh in sl.shapes if sh.has_text_frame and sh.text_frame.text.strip()]
+        for sh in sl.shapes:
+            if sh.has_table:
+                bits.append("\n".join(" | ".join(c.text for c in r.cells) for r in sh.table.rows))
+        if bits:
+            out.append(f"Slide {i}: " + "\n".join(bits))
+    return "\n\n".join(out), len(prs.slides)
+
+
+@app.post("/file/read_url", dependencies=[Depends(auth)])
+async def file_read_url(body: ReadIn):
+    """Text from an attached file: PDF, Word, PowerPoint, or plain text. No model is used."""
+    data = await fetch_file(body.url, limit=50 * 1024 * 1024)
+    ext = (body.name.rsplit(".", 1)[-1] if "." in body.name else body.url.split("?")[0].rsplit(".", 1)[-1]).lower()
+    try:
+        if ext == "pdf":
+            r = read_pdf(data)
+            return {"kind": "pdf", "text": r["text"], "pages": r["pages"], "title": r.get("title", ""), "doi": r.get("doi", ""), "scanned_pages": r.get("scanned_pages", [])}
+        if ext == "docx":
+            return {"kind": "docx", "text": _docx_text(data), "pages": None, "title": "", "doi": ""}
+        if ext == "pptx":
+            t, n = _pptx_text(data)
+            return {"kind": "pptx", "text": t, "pages": n, "title": "", "doi": ""}
+        if ext in ("txt", "md", "csv", "tsv"):
+            return {"kind": ext, "text": data.decode("utf-8", "ignore"), "pages": None, "title": "", "doi": ""}
+    except Exception as e:
+        raise HTTPException(400, f"The file couldn't be read: {str(e)[:200]}")
+    raise HTTPException(400, "Attach a PDF, Word (.docx), PowerPoint (.pptx) or text file.")
 
 
 class ExportIn(BaseModel):

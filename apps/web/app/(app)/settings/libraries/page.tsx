@@ -112,7 +112,7 @@ export default async function Libraries({ searchParams }: { searchParams: Promis
   };
   return (
     <>
-      <div className="head"><div><a href="/home" className="back">← Home</a><h2>Libraries and connectors</h2>
+      <div className="head"><div><h3 style={{ margin: "0 0 4px" }}>Libraries and connectors</h3>
         <span className="note">Every library LuminaMed can search, by category. Built-in libraries work now. Licensed ones work once {admin ? "you add" : "an admin adds"} your organisation&apos;s API key. Anything else connects through the provider&apos;s MCP server.</span></div></div>
       {ok && <div className="box" role="status" style={{ borderLeft: "4px solid var(--good)", marginBottom: 14 }}>{ok}</div>}
       {err && <div className="box" role="alert" style={{ borderLeft: "4px solid var(--coral)", marginBottom: 14 }}>{err}</div>}

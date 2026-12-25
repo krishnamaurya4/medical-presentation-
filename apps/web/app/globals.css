@@ -634,3 +634,22 @@ a.btn.pri:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 30%,transpa
 .recent .pcard .pbody{padding:10px 10px 2px 12px}.recent .pname{font-size:14px}
 @media(max-width:760px){.pj{grid-template-columns:minmax(0,1fr)}.phead{margin:0 0 12px}}
 .pthumb,.pthumb:hover{text-decoration:none;color:inherit}
+
+.aikey{border-left:4px solid var(--brand)}
+.aikey-top{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.credits{display:grid;justify-items:end;padding:10px 14px;border-radius:12px;background:var(--bsoft)}.credits b{font-size:22px;font-family:'Plus Jakarta Sans',Inter,sans-serif}
+
+/* chat attachments */
+.cattach{position:relative;display:flex;align-items:center;gap:8px}
+.cplus{width:38px;padding:0;display:grid;place-items:center;border-radius:99px}
+.pmpop.up{top:auto;bottom:calc(100% + 8px);left:0;right:auto;min-width:300px}
+.pmpop.up>button,.pmlink{display:grid;gap:1px;text-align:left;padding:8px 10px;min-height:auto;border-radius:9px;text-decoration:none;color:var(--ink)}
+.pmlink:hover{background:var(--panel)}
+.libpick{width:min(460px,90vw);gap:8px;padding:10px}.libscroll{max-height:260px;overflow:auto;display:grid;gap:2px}
+.libitem{display:flex;gap:8px;align-items:flex-start;padding:6px 4px;border-radius:8px;font-size:14px}.libitem:hover{background:var(--panel)}
+.cbusy{max-width:340px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.achip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:99px;background:var(--bsoft);font-size:13px;max-width:100%}
+.achip .alabel{font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.achip .note{white-space:nowrap}.achip button.sm{min-height:26px;padding:0 8px;font-size:12px}
+.achip .ax{min-height:24px;width:24px;padding:0;border-radius:99px;border:0;background:transparent;font-size:16px;line-height:1}

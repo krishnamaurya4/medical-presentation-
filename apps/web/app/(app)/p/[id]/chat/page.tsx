@@ -27,6 +27,6 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   if (!(c.can("edit") && c.can("agents"))) return <div className="box">Your role can view this project but not use the chat. Ask an admin for edit and agent access.</div>;
   const [{ data: chat }, models] = await Promise.all([sb.from("deck_chats").select("display").eq("deck_id", d.id).maybeSingle(), modelChoices(c.org.id)]);
   const lines = (chat?.display ?? []) as Line[];
-  return <FullChat projectId={id} deckId={d.id} deck={d.spec as Deck} updatedAt={d.updated_at ?? ""} lines={lines}
+  return <FullChat orgId={c.org.id} projectId={id} deckId={d.id} deck={d.spec as Deck} updatedAt={d.updated_at ?? ""} lines={lines}
     go={go === "1" && lines.length > 0 && lines[lines.length - 1].role === "user"} models={models} confidential={p?.confidential ?? true} />;
 }

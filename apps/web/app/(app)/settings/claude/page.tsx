@@ -30,7 +30,7 @@ export default async function ConnectClaude() {
 
   return (
     <>
-      <div className="head"><div><a href="/home" className="back">← Home</a><h2>Connect to Claude</h2><span className="note">Ask Claude about your LuminaMed projects: their briefs, evidence, decks and search logs. Claude can read, never change anything, and sees only the projects you can see here.</span></div></div>
+      <div className="head"><div><h3 style={{ margin: "0 0 4px" }}>Claude access: ask Claude about your projects</h3><span className="note">Ask Claude about your LuminaMed projects: their briefs, evidence, decks and search logs. Claude can read, never change anything, and sees only the projects you can see here.</span></div></div>
       <div className="box">
         <h3>1. Make a key</h3>
         <NewKey action={create} base={base} />

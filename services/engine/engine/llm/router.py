@@ -89,6 +89,12 @@ def parse_json(text: str) -> Any:
     raise ValueError("no JSON in answer")
 
 
+import contextvars
+
+# The organisation's own OpenRouter key for this request, sent by the web app's server; the engine's key is the fallback.
+ORG_AI_KEY: contextvars.ContextVar[str] = contextvars.ContextVar("org_ai_key", default="")
+
+
 class Router:
     def __init__(self, routes: dict[str, str] | None = None, *, budget: Budget | None = None,
                  client: httpx.AsyncClient | None = None, allow_free_with_confidential: bool = False):
@@ -97,7 +103,7 @@ class Router:
         self.budget = budget or Budget(s.max_spend_per_run_usd)
         self.allow_free_conf = allow_free_with_confidential
         self.client = client or httpx.AsyncClient(base_url=s.openrouter_base_url, timeout=180)
-        self.headers = {"Authorization": f"Bearer {s.openrouter_api_key}", "HTTP-Referer": s.app_url, "X-Title": s.app_name}
+        self.headers = {"Authorization": f"Bearer {ORG_AI_KEY.get() or s.openrouter_api_key}", "HTTP-Referer": s.app_url, "X-Title": s.app_name}
 
     def choose(self, task: str, *, confidential: bool = False, needs_vision: bool = False) -> list[Model]:
         """The ordered list of models to try for this task: the chosen one, then fallbacks."""

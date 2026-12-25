@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import * as A from "@/app/(app)/p/[id]/slides/actions";
 import * as C from "@/app/(app)/p/[id]/slides/chat";
+import { ChatAttach, Chips, type Chip } from "@/components/ChatAttach";
 import { ChatText } from "@/components/ChatText";
 import { ModelSelect } from "@/components/ModelSelect";
 import { SlideView } from "@/components/SlideView";
@@ -15,7 +16,7 @@ const agentOf = (t: string) => (t.match(/^(\w+) agent:/)?.[1]) ?? AGENTS.find(([
 const strip = (t: string) => t.replace(/^\w+ agent:\s*/, "");
 
 /** The chat-first view: talk to Claude, watch the agents work, review the outline, then make the deck. */
-export function FullChat(props: { projectId: string; deckId: string; deck: Deck; updatedAt: string; lines: C.Line[]; go: boolean; models: ModelChoices | null; confidential: boolean }) {
+export function FullChat(props: { orgId: string; projectId: string; deckId: string; deck: Deck; updatedAt: string; lines: C.Line[]; go: boolean; models: ModelChoices | null; confidential: boolean }) {
   const [lines, setLines] = useState<C.Line[]>(props.lines);
   const [deck, setDeck] = useState<Deck>(props.deck);
   const [text, setText] = useState("");
@@ -23,6 +24,8 @@ export function FullChat(props: { projectId: string; deckId: string; deck: Deck;
   const [err, setErr] = useState("");
   const [model, setModel] = useState("");
   const [changed, setChanged] = useState(false);
+  const [chips, setChips] = useState<Chip[]>([]);
+  const [note, setNote] = useState("");
   const deckRef = useRef(deck); deckRef.current = deck;
   const base = useRef(props.updatedAt);
   const stop = useRef(false);
@@ -48,7 +51,13 @@ export function FullChat(props: { projectId: string; deckId: string; deck: Deck;
   }
   useEffect(() => { if (props.go && !started.current) { started.current = true; loop(C.chatStep(props.deckId, deckRef.current, model)); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = (msg: string) => { if (!msg.trim() || busy) return; setText(""); setLines((l) => [...l, { role: "user", text: msg.trim(), at: new Date().toISOString() }]); loop(C.chatSend(props.deckId, msg, deckRef.current, model)); };
+  const send = (raw: string) => {
+    if ((!raw.trim() && !chips.length) || busy) return;
+    const att = chips.length ? "\n\nAttached:\n" + chips.map((c) => `- ${c.label} (${c.kind === "file" ? "file" : c.note}), cite as [[${c.key}]]`).join("\n") : "";
+    const msg = (raw.trim() || "I've attached these. Use them as evidence.") + att;
+    setText(""); setChips([]); setNote("");
+    setLines((l) => [...l, { role: "user", text: msg, at: new Date().toISOString() }]); loop(C.chatSend(props.deckId, msg, deckRef.current, model));
+  };
   const last = lines[lines.length - 1];
   const realDeck = deck.slides.length > 4 || changed;
   return (
@@ -67,13 +76,16 @@ export function FullChat(props: { projectId: string; deckId: string; deck: Deck;
           <div ref={end} />
         </div>
         <form className="fask" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+          <Chips chips={chips} projectId={props.projectId} onRemove={(k) => setChips((x) => x.filter((c) => c.key !== k))} onTemplate={setNote} />
+          {note && <p className="note" role="status" style={{ margin: "0 0 6px" }}>{note}</p>}
           <textarea value={text} disabled={busy} rows={2} aria-label="Message to Claude" placeholder={realDeck ? "Ask for any change: another audience, more sources, a chart on slide 3…" : "Reply, or say what to change"}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
           <div className="faskrow">
+            <ChatAttach orgId={props.orgId} projectId={props.projectId} disabled={busy} onAdd={(c) => setChips((x) => [...x, ...c.filter((n) => !x.some((o) => o.key === n.key))])} />
             <div style={{ minWidth: 240 }}><ModelSelect choices={props.models} task="agent" confidential={props.confidential} value={model} onChange={setModel} disabled={busy} /></div>
             <span style={{ flex: 1 }} />
             {!busy && <button type="button" className="sm" onClick={() => send("Make the deck now from the outline, with charts, infographics and a diagram.")}>Make the deck</button>}
-            <button className="pri" disabled={busy || !text.trim()}>Send</button>
+            <button className="pri" disabled={busy || (!text.trim() && !chips.length)}>Send</button>
           </div>
         </form>
       </div>

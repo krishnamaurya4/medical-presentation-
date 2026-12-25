@@ -70,3 +70,24 @@ def test_write_deck_follows_chosen_template_and_note_lists_choices():
     asyncio.run(dc.step(r2, messages=[{"role": "user", "content": "hi"}], deck=D, project={}, sources=[], evidence=[], confidential=True,
                         template={"choices": [{"key": "cme", "name": "CME / CPD lecture"}]}))
     assert "none chosen yet" in json.dumps(r2.seen) and "cme: CME / CPD lecture" in json.dumps(r2.seen)
+
+
+def test_read_attached_files(monkeypatch):
+    import io, os, zipfile
+    from fastapi.testclient import TestClient
+    from engine import main
+    os.environ.setdefault("LM_SERVICE_TOKEN", "t")
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("word/document.xml", '<w:document><w:body><w:p><w:r><w:t>Risk fell 26% &amp; more</w:t></w:r></w:p><w:p><w:r><w:t>Second</w:t></w:r></w:p></w:body></w:document>')
+    files = {"a.docx": b.getvalue(), "t.pptx": TPL, "n.txt": b"plain notes"}
+    async def fake(url, limit=0):
+        return files[url.split("/")[-1].split("?")[0]]
+    monkeypatch.setattr(main, "fetch_file", fake)
+    c = TestClient(main.app)
+    h = {"x-service-token": os.environ["LM_SERVICE_TOKEN"]}
+    r = c.post("/file/read_url", json={"url": "https://x.supabase.co/storage/v1/object/sign/files/a.docx?token=1", "name": "a.docx"}, headers=h).json()
+    assert r["text"] == "Risk fell 26% & more\nSecond"
+    r = c.post("/file/read_url", json={"url": "https://x/t.pptx", "name": "t.pptx"}, headers=h).json()
+    assert r["pages"] == 2 and "Market Share Grew In Q3" in r["text"]
+    assert c.post("/file/read_url", json={"url": "https://x/n.txt", "name": "n.txt"}, headers=h).json()["text"] == "plain notes"

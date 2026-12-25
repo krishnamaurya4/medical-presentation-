@@ -16,7 +16,8 @@ export type Analysis = {
 };
 export type { Choice } from "@/lib/template-apply";
 
-const back = (id: string, q: string) => redirect(`/p/${id}/template?${q}`);
+/** Back to the project's Template step, or to the Templates page when there's no project. */
+const back = (id: string, q: string) => redirect(id ? `/p/${id}/template?${q}` : `/templates?${q}`);
 
 /** Reads an uploaded PowerPoint template and keeps it for the whole organisation. */
 export async function addOwn(projectId: string, fd: FormData) {
@@ -34,7 +35,7 @@ export async function addOwn(projectId: string, fd: FormData) {
     await sb.rpc("log_audit", { p_org: c.org.id, p_action: "template.add", p_target: data.id, p_detail: { name } });
     q = `added=${data.id}`;
   } catch (e) { q = `err=${encodeURIComponent((e as Error).message)}`; }
-  revalidatePath(`/p/${projectId}/template`);
+  revalidatePath(projectId ? `/p/${projectId}/template` : "/templates");
   back(projectId, q);
 }
 
@@ -45,7 +46,7 @@ export async function chooseTemplate(projectId: string, choice: { kind: "builtin
     const picked = await applyTemplate(projectId, choice);
     q = `ok=${encodeURIComponent(`Using "${picked.name}". The agents follow its slide plan, and the slides take its look.`)}`;
   } catch (e) { q = `err=${encodeURIComponent((e as Error).message)}`; }
-  revalidatePath(`/p/${projectId}`, "layout");
+  revalidatePath(projectId ? `/p/${projectId}` : "/templates", "layout");
   back(projectId, q);
 }
 
@@ -55,7 +56,7 @@ export async function removeOwn(projectId: string, id: string) {
   const { data: t } = await sb.from("deck_templates").select("file_path").eq("id", id).single();
   const { error, count } = await sb.from("deck_templates").delete({ count: "exact" }).eq("id", id);
   if (!error && count && t) await sb.storage.from("files").remove([t.file_path]);
-  revalidatePath(`/p/${projectId}/template`);
+  revalidatePath(projectId ? `/p/${projectId}/template` : "/templates");
   back(projectId, error || !count ? `err=${encodeURIComponent(error?.message ?? "Only the person who added it, or an admin, can remove it.")}` : "ok=Removed.");
 }
 
@@ -68,6 +69,18 @@ export async function renameOwn(projectId: string, id: string, fd: FormData) {
     const { data: ps } = await sb.from("projects").select("id,brief").eq("brief->template->>id", id);
     for (const p of ps ?? []) await sb.from("projects").update({ brief: { ...(p.brief as object), template: { kind: "own", id, name } } }).eq("id", p.id);
   }
-  revalidatePath(`/p/${projectId}`, "layout");
+  revalidatePath(projectId ? `/p/${projectId}` : "/templates", "layout");
   back(projectId, error || !count ? `err=${encodeURIComponent(error?.message ?? "Give it a name. Your role may not be able to rename it.")}` : `ok=${encodeURIComponent(`Renamed to "${name}".`)}`);
+}
+
+/** From the Templates page: a new project that starts with this template, opened on its Brief step. */
+export async function startWithTemplate(choice: { kind: "builtin"; key: string } | { kind: "own"; id: string }, name: string) {
+  const c = await getCtx();
+  if (!c.can("create")) redirect("/templates?err=" + encodeURIComponent("Your role can't create projects."));
+  const sb = await supabaseServer();
+  const { data, error } = await sb.from("projects").insert({ org_id: c.org.id, name: name.slice(0, 140), industry: "Pharma",
+    brief: { objective: "", audience: "", country: "India", cutoff: new Date().toISOString().slice(0, 10), approved: "" } }).select("id").single();
+  if (error || !data) redirect("/templates?err=" + encodeURIComponent(error?.message ?? "Not created"));
+  await applyTemplate(data.id, choice);
+  redirect(`/p/${data.id}/brief`);
 }
