@@ -696,3 +696,7 @@ a.btn.pri:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 30%,transpa
   .tplgrid{grid-template-columns:minmax(0,1fr)}
   table{display:block;overflow-x:auto}
 }
+.home .askrow .tplsel{flex:1 1 260px}
+.home .askrow button.sm{flex:none}
+.home .askrow .pri{flex:none;min-width:110px}
+@media(max-width:900px){.home .askrow .pri{flex:1 1 100%}}

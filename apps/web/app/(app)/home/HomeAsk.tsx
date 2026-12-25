@@ -51,10 +51,12 @@ export function HomeAsk({ orgId, action, templates }: { orgId: string; action: (
         <button type="button" className="sm" onClick={() => fileIn.current?.click()} title="PDF, Word, PowerPoint or text">
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style={{ marginRight: 6, verticalAlign: -3 }}><path d="M21 12l-8.5 8.5a5 5 0 01-7-7L14 5a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>Attach files</button>
         <button type="button" className="sm" onClick={() => dirIn.current?.click()}>Folder</button>
-        <select name="template" aria-label="Template" defaultValue="">
+        <select name="template" aria-label="Template" defaultValue="" className="tplsel">
           <option value="">Template: ask me in the chat</option>
           {groups.map((g) => <optgroup key={g} label={g}>{templates.filter((t) => t.group === g).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
         </select>
+      </div>
+      <div className="askrow">
         <input type="text" name="audience" placeholder="Audience (optional)" aria-label="Audience" />
         <input type="text" name="country" placeholder="Country (optional)" aria-label="Country" />
         <input type="number" name="slides" min={4} max={20} placeholder="Slides" aria-label="Number of slides" />
