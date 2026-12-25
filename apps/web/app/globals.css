@@ -633,3 +633,4 @@ a.btn.pri:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 30%,transpa
 .recent{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:10px}
 .recent .pcard .pbody{padding:10px 10px 2px 12px}.recent .pname{font-size:14px}
 @media(max-width:760px){.pj{grid-template-columns:minmax(0,1fr)}.phead{margin:0 0 12px}}
+.pthumb,.pthumb:hover{text-decoration:none;color:inherit}
