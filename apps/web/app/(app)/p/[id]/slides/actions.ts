@@ -1,9 +1,10 @@
 "use server";
 import { engine } from "@/lib/engine";
-import type { Deck } from "@/lib/deck";
+import { citeOrder, slideTexts, type Deck, type Slide } from "@/lib/deck";
 import { getCtx } from "@/lib/org";
 import { diffDecks, shortSummary } from "@/lib/diff";
 import { buildReferences } from "@/lib/refs";
+import { bannedWords, slideSnapshot, useInProject } from "@/lib/knowledge";
 import { supabaseServer } from "@/lib/supabase/server";
 
 type Call = { task: string; model: string; cost_usd: number; ok: boolean };
@@ -208,9 +209,9 @@ async function sources(projectId: string) {
 export type Finding = { slide: number | null; kind: string; level: "high" | "medium" | "low"; message: string; text: string };
 export async function review(deckId: string, spec: Deck): Promise<Ok<Finding[]>> {
   try {
-    await getCtx();
-    const { d } = await deckRow(deckId);
-    const r = await engine<{ findings: Finding[] }>("/check/deck", { deck: spec, sources: await sources(d.project_id) });
+    const c = await getCtx();
+    const { sb, d } = await deckRow(deckId);
+    const r = await engine<{ findings: Finding[] }>("/check/deck", { deck: spec, sources: await sources(d.project_id), avoid: await bannedWords(sb, c.org.id) });
     return { ok: true, data: r.findings };
   } catch (e) { return fail(e); }
 }
@@ -220,5 +221,97 @@ export async function references(deckId: string, spec: Deck, style: string): Pro
   try {
     const { d } = await deckRow(deckId);
     return { ok: true, data: await buildReferences(d.project_id, spec, style) };
+  } catch (e) { return fail(e); }
+}
+
+// ---------------- Knowledge library
+type LibSlide = { id: string; title: string; status: string; approval_code: string | null; slide: Slide; product: string; area: string };
+
+/** Saves a slide, with the sources it cites, to the knowledge library as a draft. */
+export async function saveSlideToLibrary(deckId: string, slide: Slide): Promise<Ok<{ id: string }>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("edit")) return { ok: false, error: "Your role can't add to the library." };
+    const { sb, d } = await deckRow(deckId);
+    const snap = await slideSnapshot(sb, d.project_id, structuredClone(slide));
+    const title = (slide.title || slide.kicker || "Slide").replace(/\[\[[^\]]+\]\]/g, "").trim().slice(0, 300) || "Slide";
+    const { data, error } = await sb.from("knowledge_items").insert({ org_id: c.org.id, kind: "slide", title, body: slideTexts(slide).map((t) => t.text).join("\n").replace(/\[\[[^\]]+\]\]/g, "").slice(0, 20000),
+      slide: snap, origin: { project_id: d.project_id, deck_id: deckId, version: d.version }, created_by: c.userId }).select("id").single();
+    if (error || !data) return { ok: false, error: error?.message ?? "Not saved" };
+    await sb.from("knowledge_events").insert({ item_id: data.id, kind: "created", actor_name: who(c.email), detail: { from_deck: deckId } });
+    return { ok: true, data: { id: data.id } };
+  } catch (e) { return fail(e); }
+}
+
+/** Approved, unexpired slides in the library, newest first, optionally matching words. */
+export async function librarySlides(q: string): Promise<Ok<LibSlide[]>> {
+  try {
+    const c = await getCtx();
+    const sb = await supabaseServer();
+    let query = sb.from("knowledge_items").select("id,title,status,approval_code,slide,product,area,expires_on").eq("org_id", c.org.id).eq("kind", "slide").eq("status", "approved").order("updated_at", { ascending: false }).limit(30);
+    if (q.trim()) query = query.textSearch("fts", q.trim().slice(0, 200), { type: "websearch", config: "english" });
+    const { data, error } = await query;
+    if (error) return { ok: false, error: error.message };
+    const today = new Date().toISOString().slice(0, 10);
+    return { ok: true, data: (data ?? []).filter((r) => !r.expires_on || r.expires_on >= today).map((r) => ({ ...r, slide: (r.slide as { slide: Slide }).slide })) as LibSlide[] };
+  } catch (e) { return fail(e); }
+}
+
+/** Brings an approved library slide into this deck, with its sources added to the project. */
+export async function useLibrarySlide(deckId: string, itemId: string): Promise<Ok<Slide>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("edit")) return { ok: false, error: "Your role can't edit this deck." };
+    const { sb, d } = await deckRow(deckId);
+    const { data: k } = await sb.from("knowledge_items").select("slide,status").eq("id", itemId).single();
+    if (!k?.slide || k.status !== "approved") return { ok: false, error: "That slide isn't approved in the library." };
+    await useInProject(sb, d.project_id, [itemId], who(c.email));
+    await logEvent(deckId, "ai_edit", { tool: "library-slide", item: itemId });
+    return { ok: true, data: { ...(k.slide as { slide: Slide }).slide, id: Math.random().toString(36).slice(2, 10) } };
+  } catch (e) { return fail(e); }
+}
+
+/** Adds an approved version's slides and the claims it cites to the library. An approver's items come in approved, with the MLR code. */
+export async function versionToLibrary(deckId: string, version: number): Promise<Ok<{ slides: number; claims: number; approved: boolean }>> {
+  try {
+    const c = await getCtx();
+    if (!c.can("edit")) return { ok: false, error: "Your role can't add to the library." };
+    const { sb, d } = await deckRow(deckId);
+    const { data: v } = await sb.from("deck_versions").select("spec,status").eq("deck_id", deckId).eq("version", version).single();
+    if (!v || v.status !== "approved") return { ok: false, error: `Version ${version} isn't approved yet.` };
+    const { data: ap } = await sb.from("approvals").select("approval_code,step,decision").eq("deck_id", deckId).eq("version", version).eq("decision", "approved").order("at", { ascending: false });
+    const code = (ap ?? []).find((a) => a.step === "mlr" && a.approval_code)?.approval_code ?? (ap ?? []).find((a) => a.approval_code)?.approval_code ?? null;
+    const spec = v.spec as Deck;
+    const approver = c.can("approveMed") || c.can("approveMlr");
+    const origin = { project_id: d.project_id, deck_id: deckId, version };
+    const made: string[] = [];
+    let slides = 0, claims = 0;
+    for (const s of spec.slides.filter((x) => !x.skip && x.layout !== "cover" && x.layout !== "references")) {
+      const snap = await slideSnapshot(sb, d.project_id, s);
+      const title = (s.title || s.kicker || "Slide").replace(/\[\[[^\]]+\]\]/g, "").trim().slice(0, 300) || "Slide";
+      const { data } = await sb.from("knowledge_items").insert({ org_id: c.org.id, kind: "slide", title, body: slideTexts(s).map((t) => t.text).join("\n").replace(/\[\[[^\]]+\]\]/g, "").slice(0, 20000), slide: snap, origin, created_by: c.userId }).select("id").single();
+      if (data) { made.push(data.id); slides++; }
+    }
+    const keys = Object.keys(citeOrder(spec));
+    if (keys.length) {
+      const { data: recs } = await sb.from("records").select("id,key,data").eq("project_id", d.project_id).in("key", keys);
+      const { data: ev } = await sb.from("evidence").select("record_id,claim,passage").eq("project_id", d.project_id).eq("review", "Accepted").in("record_id", (recs ?? []).map((r) => r.id)).limit(60);
+      for (const e of ev ?? []) {
+        const r = (recs ?? []).find((x) => x.id === e.record_id);
+        const { data: dup } = await sb.from("knowledge_items").select("id").eq("org_id", c.org.id).eq("kind", "claim").eq("body", e.claim).limit(1);
+        if (dup?.length || !r) continue;
+        const { data } = await sb.from("knowledge_items").insert({ org_id: c.org.id, kind: "claim", title: e.claim.slice(0, 120), body: e.claim, passage: e.passage.slice(0, 4000),
+          source: (r.data as { source?: string }).source === "library" ? null : r.data, origin, created_by: c.userId }).select("id").single();
+        if (data) { made.push(data.id); claims++; }
+      }
+    }
+    for (const id of made) {
+      await sb.from("knowledge_events").insert({ item_id: id, kind: "created", actor_name: who(c.email), detail: { from_version: version } });
+      if (approver) {
+        const r = await sb.rpc("set_knowledge_status", { p_item: id, p_status: "approved", p_code: code, p_expires: null });
+        if (!r.error) await sb.from("knowledge_events").insert({ item_id: id, kind: "approved", actor_name: who(c.email), detail: { code, from_version: version } });
+      }
+    }
+    return { ok: true, data: { slides, claims, approved: approver } };
   } catch (e) { return fail(e); }
 }

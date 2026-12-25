@@ -32,7 +32,7 @@ PALETTES = {"teal and coral": ("#0d5c63", "#0b3f43", "#ff6b4a"), "clinical blue"
             "berry": ("#c94a6a", "#3f3239", "#e295b6"), "forest": ("#2e7d4f", "#183d2a", "#e0a526"),
             "slate": ("#3e5c76", "#1d2d44", "#ef8354"), "plum": ("#6c4ab6", "#2e1f57", "#f4a259")}
 FONTS = {"modern": ("Plus Jakarta Sans", "Inter"), "clean": ("Inter", "Inter"), "classic": ("Georgia", "Arial"), "office": ("Calibri", "Calibri")}
-WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user"}
+WEB_TOOLS = {"update_brief", "make_search_plan", "run_search", "screen_sources", "extract_evidence", "ask_user", "use_knowledge"}
 
 BLOCKS_HELP = (
     'Blocks: {"type":"text","text":"..."} | {"type":"bullets","items":["..."]} | {"type":"stat","value":"18%","label":"...","detail":"..."} | '
@@ -68,6 +68,12 @@ TOOLS = [
     _spec("find_evidence", "Search the project's extracted findings and sources by words. Returns source keys, claims and exact passages.",
           {"query": {"type": "string"}}, ["query"]),
     _spec("read_sources", "Read sources' titles, abstracts and findings by key.", {"keys": {"type": "array", "items": {"type": "string"}}}, ["keys"]),
+    _spec("search_knowledge", "Search the company's knowledge library: approved claims (with their approved wording and reference), approved slides, "
+          "references, documents, brand rules and notes. Only approved, unexpired items are listed. Search it before research for a brand, product or topic.",
+          {"query": {"type": "string"}, "kinds": {"type": "array", "items": {"type": "string", "enum": ["claim", "slide", "reference", "document", "brand_rule", "note"]}}}, ["query"]),
+    _spec("use_knowledge", "Add library items to this project so the deck can cite them: a claim becomes accepted evidence with its approved wording, "
+          "a reference or document becomes an included source. Returns the [[key]] to cite for each.",
+          {"ids": {"type": "array", "items": {"type": "string"}}}, ["ids"]),
     _spec("check_deck", "Run the deck checks: numbers against sources, citations, promotional wording, abbreviations, fair balance, text fit.", {}),
     _spec("update_brief", "Save fields of the project brief the person gave: objective, audience, country, cutoff, approved (approved indications), "
           "products, scope, slides.", {"fields": {"type": "object"}}, ["fields"]),
@@ -95,6 +101,8 @@ GUIDE = (
     "then check_deck and fix what you can. Tell them it's ready in the editor.\n"
     "- Ask the person (ask_user) before choices only they can make: including borderline sources, the audience, a change of scope. "
     "Don't ask about things you can decide.\n"
+    "- Start from the company's knowledge library: search_knowledge for the product and topic, and use_knowledge for approved claims and references "
+    "that fit, before searching the libraries for what's missing. Reuse approved claim wording as it is. Follow every brand rule.\n"
     "- Edit with the deck tools; read a slide before you change it. Keep the safety slide and the references slide.\n"
     "- Every number on a slide must come from a cited source, with its [[key]]. If the evidence doesn't support something, say so.\n"
     "- The deck stays a draft until medical and MLR approval in the app. Never claim it is approved.\n"
@@ -132,7 +140,7 @@ def _small_ok(n: str) -> bool:
 
 
 class DeckState:
-    def __init__(self, deck: dict, sources: list[dict], evidence: list[dict]):
+    def __init__(self, deck: dict, sources: list[dict], evidence: list[dict], knowledge: list[dict] | None = None):
         self.deck = copy.deepcopy(deck)
         self.deck.setdefault("slides", [])
         for s in self.deck["slides"]:
@@ -143,6 +151,33 @@ class DeckState:
         self.before = json.dumps(self.deck, sort_keys=True)
         self.old_text = " ".join(t for s in self.deck["slides"] for t in _texts(s))
         self.actions: list[str] = []
+        self.knowledge = [k for k in (knowledge or []) if k.get("kind") != "brand_rule"]
+        self.rules = [k for k in (knowledge or []) if k.get("kind") == "brand_rule"]
+        self.avoid = sorted({a.strip() for r in self.rules for a in (r.get("avoid") or []) if a and a.strip()}, key=str.lower)
+
+    def banned(self, text: str) -> list[str]:
+        t = text.lower()
+        return [a for a in self.avoid if re.search(r"(?<!\w)" + re.escape(a.lower()) + r"(?!\w)", t)]
+
+    def rules_text(self) -> str:
+        if not self.rules:
+            return ""
+        lines = [f"- {r.get('title', '')}: {str(r.get('body', ''))[:400]}" for r in self.rules[:25]]
+        if self.avoid:
+            lines.append("- Never use these words: " + ", ".join(self.avoid[:60]))
+        return "Company brand rules (follow every one):\n" + "\n".join(lines)
+
+    def search_knowledge(self, query, kinds=None):
+        words = [w for w in re.findall(r"\w+", str(query).lower()) if len(w) > 2]
+        pool = [k for k in self.knowledge + self.rules if not kinds or k.get("kind") in kinds]
+        def score(k):
+            t = f"{k.get('title', '')} {k.get('body', '')} {k.get('product', '')} {k.get('area', '')} {' '.join(k.get('tags') or [])}".lower()
+            return sum(t.count(w) for w in words) + (3 if k.get("in_project") else 0)
+        hits = [k for k in sorted(pool, key=lambda k: -score(k)) if score(k) > 0][:10]
+        self.actions.append(f"Knowledge agent: searched the library for \"{str(query)[:60]}\", {len(hits)} found")
+        return json.dumps([{"id": k.get("id"), "kind": k.get("kind"), "title": k.get("title"), "text": str(k.get("body", ""))[:700],
+                            "reference": k.get("reference", ""), "approval_code": k.get("approval_code"), "expires_on": k.get("expires_on"),
+                            "in_project": bool(k.get("in_project")), "cite_key": k.get("key") if k.get("in_project") else None} for k in hits], ensure_ascii=False)
 
     @property
     def changed(self) -> bool:
@@ -170,6 +205,9 @@ class DeckState:
         src = " ".join(self.src_text.get(k, "") for k in keys)
         for t in texts:
             plain = CITE.sub("", t)
+            for b in self.banned(plain):
+                if b.lower() not in prev.lower():
+                    raise ValueError(f'"{b}" is banned by the company\'s brand rules. Rephrase it.')
             for w in checks.wording(plain):
                 if w.quote and w.quote.lower() not in prev.lower() and w.quote.lower() not in self.old_text.lower():
                     raise ValueError(f'Promotional or absolute wording "{w.quote}" isn\'t allowed. Rephrase it.')
@@ -286,6 +324,9 @@ class DeckState:
         except ValidationError as e:
             return f"The deck couldn't be read: {str(e)[:300]}"
         f = check_deck(d, self.src_text)
+        for i, sl in enumerate(self.deck["slides"]):
+            for b in self.banned(" ".join(CITE.sub("", t) for t in _texts(sl))):
+                f.append({"slide": i, "kind": "brand", "level": "high", "message": f'"{b}" is banned by the company\'s brand rules.', "text": b})
         self.actions.append(f"Review agent: checked the deck, {len(f)} points to look at" if f else "Review agent: checked the deck, nothing to fix")
         return json.dumps([{**x, "slide": (x["slide"] + 1) if x["slide"] is not None else None} for x in f[:30]], ensure_ascii=False)
 
@@ -296,7 +337,8 @@ async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: 
     if not ev:
         raise ValueError("There is no extracted evidence yet. Run extract_evidence first.")
     n = max(4, min(int(n or brief.get("slides") or 9), 20))
-    items = [{"key": e["key"], "claim": e.get("claim"), "passage": e.get("passage")} for e in ev[:80]]
+    ev = sorted(ev, key=lambda e: not e.get("approved_wording"))
+    items = [{"key": e["key"], "claim": e.get("claim"), "passage": e.get("passage"), **({"approved_wording": True} if e.get("approved_wording") else {})} for e in ev[:80]]
     msgs = [sys("Each slide makes one point. Headlines are full-sentence claims of at most 15 words. At most 40 words of body text per slide."),
             {"role": "user", "content": (
         f"Write a {n}-slide deck from the evidence only. Start with a cover, include a fair-balance safety slide, and end with a "
@@ -305,6 +347,8 @@ async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: 
         "event rates, forest for hazard ratios), key numbers as stat or evidence cards, and lists as info tiles with icons; use a section divider "
         "between topics and a dark or grad background on the cover and section slides. Never put a long paragraph on a slide. " + BLOCKS_HELP + ' Reply with only JSON: {"slides":[{"layout":"...","kicker":"...",'
         '"title":"...","subtitle":"...","blocks":[...],"notes":"speaker notes"}]}'
+        "Evidence marked approved_wording is the company's approved claim: use its wording as it is. "
+        + (("\n\n" + st.rules_text()) if st.rules else "") +
         f"\n\nWhat the person asked for: {focus or 'a balanced scientific deck'}\n\nBrief:\n{json.dumps(brief, ensure_ascii=False)}"
         f"\n\nEvidence:\n{json.dumps(items, ensure_ascii=False)}")}]
 
@@ -360,14 +404,17 @@ async def add_diagram(router: Router, st: DeckState, number, subject: str, confi
 def _state_note(project: dict, st: DeckState, counts: dict) -> str:
     b = {k: v for k, v in (project.get("brief") or {}).items() if k != "plan"}
     plan = (project.get("brief") or {}).get("plan")
-    return (f"Project: {project.get('name', '')} (status {project.get('status', '')}).\nBrief: {json.dumps(b, ensure_ascii=False)[:1500]}\n"
+    picked = [k for k in st.knowledge if k.get("in_project")]
+    lib = (f"Knowledge library: {len(st.knowledge)} approved items; {len(picked)} added to this project"
+           + (": " + "; ".join(f"{k.get('kind')} '{str(k.get('title', ''))[:60]}' cite [[{k.get('key')}]]" for k in picked[:12]) if picked else "") + ".\n")
+    return (lib + (st.rules_text() + "\n" if st.rules else "") + f"Project: {project.get('name', '')} (status {project.get('status', '')}).\nBrief: {json.dumps(b, ensure_ascii=False)[:1500]}\n"
             f"Search plan: {'made' if plan else 'not made yet'}. Sources: {json.dumps(counts)}. Extracted findings: {len(st.evidence)}.\n"
             f"Deck '{st.deck.get('title', '')}' now:\n{st.outline()}")
 
 
 async def step(router: Router, *, messages: list[dict], deck: dict, project: dict, sources: list[dict], evidence: list[dict],
-               confidential: bool) -> dict:
-    st = DeckState(deck, sources, evidence)
+               confidential: bool, knowledge: list[dict] | None = None) -> dict:
+    st = DeckState(deck, sources, evidence, knowledge)
     counts: dict[str, int] = {}
     for s in sources:
         counts[s.get("screen", "pending")] = counts.get(s.get("screen", "pending"), 0) + 1
@@ -416,7 +463,7 @@ async def step(router: Router, *, messages: list[dict], deck: dict, project: dic
                     out = await write_deck(router, st, project.get("brief") or {}, args.get("slides"), str(args.get("focus", ""))[:500], confidential)
                 elif fn == "check_deck":
                     out = st.check()
-                elif fn in ("get_slides", "update_slide", "add_slide", "delete_slide", "move_slide", "set_design", "find_evidence", "read_sources"):
+                elif fn in ("get_slides", "update_slide", "add_slide", "delete_slide", "move_slide", "set_design", "find_evidence", "read_sources", "search_knowledge"):
                     out = getattr(st, fn)(**args)
                 else:
                     out = "Unknown tool."

@@ -5,6 +5,7 @@ import { LIB_KEYS } from "@/lib/libraries";
 import { getCtx } from "@/lib/org";
 import { extractCore, makePlanCore, routing, runSearchCore, screenCore } from "@/lib/research";
 import { supabaseServer } from "@/lib/supabase/server";
+import { forAgents, useInProject } from "@/lib/knowledge";
 
 /** The chat beside the slides. The browser calls send, then step until done; each call is short so nothing times out,
  *  and the person sees every step as it happens. Deck changes go back to the editor, so Undo and autosave work as usual. */
@@ -49,23 +50,33 @@ function recent(m: Msg[]) {
 async function context(sb: Awaited<ReturnType<typeof supabaseServer>>, projectId: string) {
   const [{ data: recs }, { data: ev }] = await Promise.all([
     sb.from("records").select("id,key,screen,data").eq("project_id", projectId).neq("screen", "exclude").limit(400),
-    sb.from("evidence").select("record_id,claim,passage,numbers,review").eq("project_id", projectId).neq("review", "Rejected").limit(600),
+    sb.from("evidence").select("record_id,claim,passage,numbers,review,model").eq("project_id", projectId).neq("review", "Rejected").limit(600),
   ]);
   const byId = new Map((recs ?? []).map((r) => [r.id, r.key]));
   const sources = (recs ?? []).map((r) => { const d = r.data as { title?: string; abstract?: string; year?: number; journal?: string; publication_types?: string[] };
     return { key: r.key, screen: r.screen, title: d.title ?? "", year: d.year, journal: d.journal ?? "", type: (d.publication_types ?? [])[0] ?? "", abstract: (d.abstract ?? "").slice(0, 2500) }; });
-  const evidence = (ev ?? []).map((e) => ({ key: byId.get(e.record_id) ?? "", claim: e.claim, passage: e.passage, numbers: e.numbers, review: e.review })).filter((e) => e.key);
+  const evidence = (ev ?? []).map((e) => ({ key: byId.get(e.record_id) ?? "", claim: e.claim, passage: e.passage, numbers: e.numbers, review: e.review,
+    ...(e.model === "library" && e.review === "Accepted" ? { approved_wording: true } : {}) })).filter((e) => e.key);
   return { sources, evidence };
 }
 
 const LABEL: Record<string, string> = { update_brief: "Brief agent: saving the brief", make_search_plan: "Planning agent: making the search plan", run_search: "Research agent: searching the libraries",
-  screen_sources: "Screening agent: screening the sources", extract_evidence: "Evidence agent: extracting findings with exact passages" };
-const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent" };
+  screen_sources: "Screening agent: screening the sources", extract_evidence: "Evidence agent: extracting findings with exact passages",
+  use_knowledge: "Knowledge agent: adding library items to the project" };
+const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent", use_knowledge: "Knowledge agent" };
 
 /** Runs one research tool with the person's own access and returns what the model should know. */
 async function runTool(projectId: string, p: Pending, model: string): Promise<{ result: unknown; line: string }> {
   const a = p.args ?? {};
   switch (p.name) {
+    case "use_knowledge": {
+      const sb = await supabaseServer();
+      const c = await getCtx();
+      const ids = ((a.ids as string[]) ?? []).map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20);
+      if (!ids.length) throw new Error("Give the ids from search_knowledge.");
+      const got = await useInProject(sb, projectId, ids, c.email.split("@")[0]);
+      return { result: got.map((g) => ({ id: g.id, kind: g.kind, title: g.title, cite_key: g.key || null })), line: `added ${got.length} library item${got.length === 1 ? "" : "s"} to the project` };
+    }
     case "update_brief": {
       const sb = await supabaseServer();
       const { data } = await sb.from("projects").select("brief").eq("id", projectId).single();
@@ -160,7 +171,7 @@ export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<
     const r = await engine<{ messages: Msg[]; deck: Deck | null; pending: Pending[]; reply: string | null; actions: string[];
       calls: { task: string; model: string; cost_usd: number; ok: boolean }[] }>("/agent/step", {
       messages: recent(row.messages), deck, project: { name: project.name, status: project.status, brief: project.brief },
-      sources, evidence, brief: {}, confidential: project.confidential ?? true, ...(await routing(c.org.id, { agent: model, write: model })),
+      sources, evidence, knowledge: await forAgents(sb, c.org.id, projectId), brief: {}, confidential: project.confidential ?? true, ...(await routing(c.org.id, { agent: model, write: model })),
     });
     row.messages.push(...r.messages);
     for (const a of r.actions) row.display.push({ role: "step", text: a, at: now() });

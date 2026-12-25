@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <h4>Workspace</h4>
         <Link href="/home"><span>Home</span><span /></Link>
         <Link href="/projects"><span>Projects</span><span /></Link>
+        <Link href="/knowledge"><span>Knowledge library</span><span /></Link>
         <Link href="/settings/libraries"><span>Libraries and connectors</span><span /></Link>
         <Link href="/settings/claude"><span>Connect to Claude</span><span /></Link>
         {c.can("integ") && <><h4>Admin</h4><Link href="/settings/models"><span>Models and credits</span><span /></Link></>}

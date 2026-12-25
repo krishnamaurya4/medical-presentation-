@@ -128,12 +128,20 @@ class DeckCheckIn(BaseModel):
     deck: Deck
     sources: dict[str, str] = {}  # citation key -> its abstract and accepted passages
     known_abbreviations: list[str] = []
+    avoid: list[str] = []  # words the company's brand rules ban
 
 
 @app.post("/check/deck", dependencies=[Depends(auth)])
 def check_deck_ep(body: DeckCheckIn):
     from .deckcheck import check_deck
-    return {"findings": check_deck(body.deck, body.sources, body.known_abbreviations)}
+    f = check_deck(body.deck, body.sources, body.known_abbreviations)
+    if body.avoid:
+        from .agent.deckchat import DeckState, _texts, CITE
+        st = DeckState({"slides": []}, [], [], [{"kind": "brand_rule", "avoid": body.avoid[:200]}])
+        for i, s in enumerate(body.deck.slides):
+            for b in st.banned(" ".join(CITE.sub("", t) for t in _texts(s.model_dump()))):
+                f.append({"slide": i, "kind": "brand", "level": "high", "message": f'"{b}" is banned by the company\'s brand rules.', "text": b})
+    return {"findings": f}
 
 
 class PoolIn(BaseModel):
@@ -351,6 +359,7 @@ class ChatStepIn(PlanIn):
     project: dict = {}
     sources: list[dict] = []
     evidence: list[dict] = []
+    knowledge: list[dict] = []  # approved, unexpired library items and brand rules
 
 
 @app.post("/agent/step", dependencies=[Depends(auth)])
@@ -360,7 +369,7 @@ async def agent_step(body: ChatStepIn):
     r = _router(body.routes, body.limit_usd)
     try:
         out = await step(r, messages=body.messages[-60:], deck=body.deck, project=body.project, sources=body.sources[:400],
-                         evidence=body.evidence[:600], confidential=body.confidential)
+                         evidence=body.evidence[:600], confidential=body.confidential, knowledge=body.knowledge[:400])
     except RouteError as e:
         raise HTTPException(502, str(e))
     return {**out, "spent_usd": round(r.budget.spent_usd, 5), "calls": r.budget.calls}

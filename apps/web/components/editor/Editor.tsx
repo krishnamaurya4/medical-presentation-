@@ -206,7 +206,8 @@ export function Editor(props: {
           {canChat && <div hidden={tab !== "chat"}><ChatPanel deckId={deckId} deck={deck} change={change} initial={props.chat ?? []} mp={mp} go={go} /></div>}
           {tab === "design" && <Design deck={deck} slide={slide} theme={theme} setTheme={setTheme} setSlide={setSlide} change={change} perms={perms}
             dup={dupSlide} move={moveSlide} del={delSlide} />}
-          {tab === "insert" && <Insert addSlide={addSlide} addBlock={addBlock} perms={perms} setMsg={setMsg} />}
+          {tab === "insert" && <Insert addSlide={addSlide} addBlock={addBlock} perms={perms} setMsg={setMsg} deckId={deckId} slide={slide}
+            insertSlide={(s) => { change((d) => ({ ...d, slides: [...d.slides.slice(0, cur + 1), s, ...d.slides.slice(cur + 1)] })); setCur(cur + 1); setSel(null); }} />}
           {tab === "block" && <BlockPanel b={block} i={sel} set={(f) => sel != null && setBlock(sel, f)} move={moveBlock} del={delBlock} dup={dupBlock} perms={perms}
             deckId={deckId} palette={[theme.main, theme.dark, theme.accent]} setMsg={setMsg} mp={mp} />}
           {tab === "cite" && <Cite deck={deck} order={order} records={props.records} insert={insertCite} change={change} deckId={deckId} perms={perms} setMsg={setMsg} />}
@@ -285,8 +286,11 @@ function parsePasted(t: string): string[][] {
   const sep = lines[0]?.includes("\t") ? "\t" : ",";
   return lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")));
 }
-function Insert({ addSlide, addBlock, perms, setMsg }: { addSlide: (k: string) => void; addBlock: (b: Block) => void; perms: Perms; setMsg: (m: string) => void }) {
+function Insert({ addSlide, addBlock, perms, setMsg, deckId, slide, insertSlide }: { addSlide: (k: string) => void; addBlock: (b: Block) => void; perms: Perms; setMsg: (m: string) => void;
+  deckId: string; slide: Slide; insertSlide: (s: Slide) => void }) {
   const [paste, setPaste] = useState("");
+  const [lq, setLq] = useState(""); const [lib, setLib] = useState<Awaited<ReturnType<typeof A.librarySlides>> | null>(null); const [lbusy, setLbusy] = useState("");
+  const find = async () => { setLbusy("find"); setLib(await A.librarySlides(lq)); setLbusy(""); };
   const dis = !perms.edit;
   const blocks: [Block["type"], string, string][] = [
     ["text", "Text", "A paragraph"], ["bullets", "Bullets", "Short points"], ["stat", "Big number", "One key result"],
@@ -299,6 +303,20 @@ function Insert({ addSlide, addBlock, perms, setMsg }: { addSlide: (k: string) =
     <div>
       <h5>New slide, after this one</h5>
       <div className="ins">{slides.map(([k, l, d]) => <button key={k} disabled={dis} onClick={() => addSlide(k)}>{l}<span>{d}</span></button>)}</div>
+      <h5>From the knowledge library</h5>
+      <div className="wrapb"><input type="text" value={lq} onChange={(e) => setLq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") find(); }} placeholder="Find approved slides" style={{ flex: 1 }} />
+        <button className="sm" disabled={!!lbusy} onClick={find}>{lbusy === "find" ? "Looking…" : "Find"}</button></div>
+      {lib && !lib.ok && <p className="err">{lib.error}</p>}
+      {lib?.ok && !lib.data.length && <p className="tip">No approved slides match. Approved decks can add their slides from Versions and approval.</p>}
+      {lib?.ok && lib.data.map((x) => (
+        <div key={x.id} className="libslide">
+          <div className="gcell"><SlideView deck={{ title: "", client: "", slides: [x.slide] } as Deck} index={0} /></div>
+          <div><b style={{ fontSize: 13 }}>{x.title}</b><div className="note">{x.approval_code ? `Approved · ${x.approval_code}` : "Approved"}</div>
+            <button className="sm" disabled={dis || !!lbusy} onClick={async () => { setLbusy(x.id); const r = await A.useLibrarySlide(deckId, x.id); setLbusy("");
+              if (!r.ok) { setMsg(r.error); return; } insertSlide(r.data); setMsg(`Added the approved slide "${x.title.slice(0, 60)}" with its sources. Its citations work in this project now.`); }}>{lbusy === x.id ? "Adding…" : "Insert"}</button></div>
+        </div>))}
+      <button className="sm" style={{ marginTop: 6 }} disabled={dis || !!lbusy} onClick={async () => { setLbusy("save"); const r = await A.saveSlideToLibrary(deckId, slide); setLbusy("");
+        setMsg(r.ok ? "Saved this slide to the knowledge library as a draft. A medical or MLR reviewer approves it there." : r.error); }}>{lbusy === "save" ? "Saving…" : "Save this slide to the library"}</button>
       <h5>Add to this slide</h5>
       <div className="ins">{blocks.map(([k, l, d]) => <button key={k} disabled={dis} onClick={() => addBlock(newBlock(k))}>{l}<span>{d}</span></button>)}</div>
       <h5>Upload a picture</h5>
@@ -589,6 +607,8 @@ function Review({ deckId, deck, go, perms, version, save, versions, approvals, l
             {prev && <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(prev, v.version)}>Compare with v{prev}</button>}
             {v.version !== version && <button className="sm" style={{ minHeight: 26 }} onClick={() => onCompare(v.version, "now")}>Compare with now</button>}
             {perms.edit && v.version !== version && <button className="sm" style={{ minHeight: 26 }} onClick={async () => { const r = await A.loadVersion(deckId, v.version); if (r.ok && confirm(`Bring back version ${v.version}? Your current slides stay in the undo history.`)) onRestore(r.data, v.version); }}>Restore</button>}
+            {perms.edit && v.status === "approved" && <button className="sm" style={{ minHeight: 26 }} disabled={!!busy} onClick={async () => { setBusy("lib" + v.version); const r = await A.versionToLibrary(deckId, v.version); setBusy("");
+              setMsg(r.ok ? `Added ${r.data.slides} slides and ${r.data.claims} claims from version ${v.version} to the knowledge library${r.data.approved ? ", approved with its MLR code" : " as drafts for a reviewer to approve"}.` : r.error); }}>{busy === "lib" + v.version ? "Adding…" : "Add to library"}</button>}
           </div>
         </div>); })}</div>
       <h5>Approval of version {version}</h5>
