@@ -125,7 +125,7 @@ function BlockView({ b, c, i, alt }: { b: Block; c: C; i: number; alt?: boolean 
     case "text":
       return <p style={{ margin: 0 }}><T t={b.text ?? ""} path={P("text")} c={c} /></p>;
     case "bullets":
-      return <ul style={{ paddingLeft: "2.4cqw", display: "grid", gap: "1cqw", margin: 0 }}>{(b.items ?? []).map((x, j) => <li key={j}><T t={String(x)} path={["blocks", i, "items", j]} c={c} /></li>)}</ul>;
+      return <ul className="bul">{(b.items ?? []).map((x, j) => <li key={j}><T t={String(x)} path={["blocks", i, "items", j]} c={c} /></li>)}</ul>;
     case "stat":
       return (
         <div className={"stat" + (alt ? " b" : "")}>

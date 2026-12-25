@@ -24,7 +24,7 @@ export default async function Projects({ searchParams }: { searchParams: SP }) {
   const tree = (folders ?? []).filter((x) => !x.parent_id).flatMap((x) => [x, ...(folders ?? []).filter((y) => y.parent_id === x.id)]);
   return (
     <>
-      <div className="head"><div><h2>Projects</h2><span className="note">Each study or deck is its own project</span></div>
+      <div className="head"><div><a href="/home" className="back">← Home</a><h2>Projects</h2><span className="note">Each study or deck is its own project</span></div>
         {c.can("create") && !(all ?? []).some((p) => p.name.startsWith("Demo:")) && <form action={createDemo}><Submit className="sm" busy="Making the demo…">Try the demo project</Submit></form>}</div>
       <div className="pj">
         <div className="ftree">
@@ -49,7 +49,7 @@ export default async function Projects({ searchParams }: { searchParams: SP }) {
           </form>
           <div className="fl">
             {P.length ? P.map((p) => (
-              <Link key={p.id} className="fi" href={`/p/${p.id}/brief`} style={{ textDecoration: "none", color: "inherit", display: "grid" }}>
+              <Link key={p.id} className="fi" href={`/p/${p.id}/chat`} style={{ textDecoration: "none", color: "inherit", display: "grid" }}>
                 <div><b>{p.name}</b><div className="m">{p.industry}{p.study ? ` · ${p.study}` : ""}{p.team ? ` · ${p.team}` : ""} · {new Date(p.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</div></div>
                 <span className="chip t">{p.status}</span>
               </Link>

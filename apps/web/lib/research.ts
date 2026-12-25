@@ -42,13 +42,23 @@ export async function runSearchCore(id: string, libs: string[], custom: Record<s
   const plan = (p?.brief as { plan?: Plan })?.plan;
   if (!plan && !Object.values(custom).some((v) => v.trim())) throw new Error("Make the search plan first, or type your own query for a library.");
   const q: Record<string, string> = Object.fromEntries(LIBS.map((l) => [l.key, String(custom[l.key] ?? (plan ? l.query(plan) : "")).trim()]));
-  const use = libs.filter((l) => LIB_KEYS.includes(l) && q[l]);
+  let use = libs.filter((l) => LIB_KEYS.includes(l) && q[l]);
   if (!use.length) throw new Error("Tick at least one library and give it a query.");
+  // Licensed libraries: the organisation's keys come from Vault for this one search and are never stored or shown.
+  const keys: Record<string, string> = {};
+  const skipped: string[] = [];
+  if (use.some((l) => LIBS.find((x) => x.key === l)?.keyed)) {
+    const { data: conns } = await sb.rpc("library_connections_for_run", { p_project: id });
+    for (const c of (conns ?? []) as { kind: string; provider: string; secret: string }[]) if (c.kind === "apikey" && c.secret) keys[c.provider] = c.secret;
+    skipped.push(...use.filter((l) => LIBS.find((x) => x.key === l)?.keyed && !keys[l]).map(libName));
+    use = use.filter((l) => !LIBS.find((x) => x.key === l)?.keyed || keys[l]);
+    if (!use.length) throw new Error("Add the API key for that library on the Libraries page first.");
+  }
   const [y0, y1] = plan?.years ?? [];
   const r = await engine<{ log: { searches: { library: string; query: string; total: number; retrieved: number }[] }; records: { access: string }[];
     screen: { include: string[]; borderline: string[]; exclude: string[] } | null; failed: string[] }>("/search", {
     queries: use.map((l) => ({ library: l, query: q[l], max_results: 200, date_from: y0 ? String(y0) : null, date_to: y1 ? String(y1) : null })),
-    year_from: y0 ?? null, year_to: y1 ?? null, include_types: plan?.include_types ?? [], concept_groups: conceptGroups(plan),
+    year_from: y0 ?? null, year_to: y1 ?? null, include_types: plan?.include_types ?? [], concept_groups: conceptGroups(plan), keys,
   });
   const round = Math.floor(Date.now() / 1000);
   if (r.log.searches.length) await sb.from("searches").insert(r.log.searches.map((s) => ({ project_id: id, library: s.library, query: s.query, total: s.total, retrieved: s.retrieved, round })));
@@ -62,7 +72,8 @@ export async function runSearchCore(id: string, libs: string[], custom: Record<s
   const counts = { include: 0, borderline: 0, exclude: 0 } as Record<string, number>;
   rows.forEach((x) => (counts[x.screen] = (counts[x.screen] ?? 0) + 1));
   return { searches: r.log.searches.map((s) => ({ library: libName(s.library), query: s.query, found: s.total })), sources: rows.length,
-    new_sources: rows.filter((x) => !had.has(x.key)).length, screen: counts, failed: r.failed.map((f) => libName(f.split(":")[0])) };
+    new_sources: rows.filter((x) => !had.has(x.key)).length, screen: counts,
+    failed: [...r.failed.map((f) => libName(f.split(":")[0])), ...skipped.map((x) => `${x} (no API key yet)`)] };
 }
 
 /** Claude screens borderline and unscreened sources against the brief, with a reason for each. */

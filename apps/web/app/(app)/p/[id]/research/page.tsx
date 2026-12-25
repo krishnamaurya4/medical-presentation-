@@ -20,10 +20,13 @@ export default async function Research({ params, searchParams }: { params: Promi
     sb.from("records").select("id", { count: "exact", head: true }).eq("project_id", id),
   ]);
   const plan = (p?.brief as { plan?: Plan })?.plan;
-  const groups = [...new Set(LIBS.map((l) => l.group))];
+  const { data: keyed } = await sb.from("library_connections").select("provider").eq("org_id", c.org.id).eq("kind", "apikey").eq("enabled", true);
+  const haveKey = new Set((keyed ?? []).map((x) => x.provider));
+  const shown = LIBS.filter((l) => !l.keyed || haveKey.has(l.key));
+  const groups = [...new Set(shown.map((l) => l.group))];
   const can = c.can("agents");
   const choices = can ? await modelChoices(c.org.id) : null;
-  const { data: libs } = await sb.from("library_connections").select("name").eq("org_id", c.org.id).eq("enabled", true).order("created_at");
+  const { data: libs } = await sb.from("library_connections").select("name").eq("org_id", c.org.id).eq("enabled", true).eq("kind", "mcp").order("created_at");
   return (
     <>
     {err && <div className="box" role="alert" style={{ borderLeft: "4px solid var(--coral)", marginBottom: 14 }}><b>That didn&apos;t work.</b> <span>{err}</span></div>}
@@ -54,7 +57,7 @@ export default async function Research({ params, searchParams }: { params: Promi
             {groups.map((g) => (
               <details key={g} open={g !== "Biotech"} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "8px 12px" }}>
                 <summary style={{ cursor: "pointer", fontWeight: 600 }}>{g}</summary>
-                {LIBS.filter((l) => l.group === g).map((l) => (
+                {shown.filter((l) => l.group === g).map((l) => (
                   <label className="f" key={l.key} style={{ marginTop: 8 }}>
                     <span><input type="checkbox" name={l.key} defaultChecked={l.on && !!plan && !!l.query(plan)} /> <b>{l.name}</b> <span className="note">{l.about}</span></span>
                     <textarea name={`q_${l.key}`} rows={2} defaultValue={plan ? l.query(plan) : ""} placeholder={plan ? "" : "Your query"} style={{ font: "13px/1.5 ui-monospace,Menlo,monospace", border: "1px solid var(--line)", borderRadius: 10, padding: 8 }} />
@@ -62,7 +65,7 @@ export default async function Research({ params, searchParams }: { params: Promi
                 ))}
               </details>
             ))}
-            <p className="note" style={{ margin: 0 }}>Searches run in Python through each library&apos;s own API. Duplicates are merged and clear matches are screened in code; borderline records are screened by Claude on the Evidence tab.</p>
+            <p className="note" style={{ margin: 0 }}>{haveKey.size ? "" : <>Licensed libraries like Scopus, Springer Nature and Web of Science appear here once your admin adds their keys on <a href="/settings/libraries">Libraries</a>. </>}Searches run in Python through each library&apos;s own API. Duplicates are merged and clear matches are screened in code; borderline records are screened by Claude on the Evidence tab.</p>
             <div><Submit className="pri" disabled={!can} busy="Searching the libraries…">Run searches</Submit></div>
           </form>
         )}

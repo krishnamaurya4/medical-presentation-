@@ -55,7 +55,7 @@ async function exploreInner(id: string, fd: FormData): Promise<string> {
   if (picked.size) {
     const { data, error } = await sb.rpc("library_connections_for_run", { p_project: id });
     if (error) throw new Error(error.message);
-    connections = (data ?? []).filter((x: { name: string }) => picked.has(x.name));
+    connections = (data ?? []).filter((x: { name: string; kind: string }) => x.kind === "mcp" && picked.has(x.name));
   }
   if (!builtins.length && !connections.length) throw new Error("Pick at least one library to search.");
   const brief = { ...((p?.brief ?? {}) as Record<string, unknown>) }; delete brief.plan;

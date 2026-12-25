@@ -90,3 +90,20 @@ def test_write_deck_checks_every_slide():
     r = FakeRouter([[("write_deck", {"slides": 4})], json.dumps(bad), json.dumps(good), "Done."])
     out = asyncio.run(dc.step(r, messages=[{"role": "user", "content": "build it"}], deck=DECK, project={"brief": {}}, sources=SOURCES, evidence=EVIDENCE, confidential=True))
     assert len(out["deck"]["slides"]) == 4 and out["deck"]["draft"] is True and out["reply"] == "Done."
+
+
+def test_add_diagram_puts_safe_svg_on_slide():
+    svg = '<svg viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/><script>x</script></svg>'
+    r = FakeRouter([[("add_diagram", {"number": 2, "subject": "SGLT2 inhibitor mechanism in the kidney"})], svg, "Added."])
+    out = asyncio.run(dc.step(r, messages=[{"role": "user", "content": "add a mechanism diagram to slide 2"}], deck=DECK, project={}, sources=SOURCES, evidence=EVIDENCE, confidential=True))
+    img = out["deck"]["slides"][1]["blocks"][-1]
+    assert img["type"] == "image" and img["image"].startswith("data:image/svg+xml;base64,")
+    import base64
+    assert b"script" not in base64.b64decode(img["image"].split(",", 1)[1])
+    assert any("Design agent" in a for a in out["actions"])
+
+
+def test_add_diagram_refuses_new_numbers():
+    r = FakeRouter([[("add_diagram", {"number": 2, "subject": "show a 45% drop"})], "OK."])
+    out = asyncio.run(dc.step(r, messages=[{"role": "user", "content": "x"}], deck=DECK, project={}, sources=SOURCES, evidence=EVIDENCE, confidential=True))
+    assert out["deck"] is None

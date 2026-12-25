@@ -12,7 +12,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
   return (
     <>
       <div className="head" style={{ marginBottom: 10 }}>
-        <div><span className="note"><Link href="/projects">Projects</Link> › {p.industry}{p.study ? ` › ${p.study}` : ""}</span><h2>{p.name}</h2></div>
+        <div><span className="note"><Link href="/home">Home</Link> › <Link href="/projects">Projects</Link> › {p.industry}{p.study ? ` › ${p.study}` : ""}</span><h2>{p.name}</h2></div>
         <span className="chip t">{p.status}</span>
       </div>
       <Tabs id={id} />

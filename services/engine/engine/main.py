@@ -46,7 +46,8 @@ def health():
 @app.get("/libraries")
 def libraries():
     from .libraries import LABELS
-    return {"libraries": [{"key": k, "name": LABELS.get(k, k), "about": (LIBRARIES[k].__doc__ or "").strip().split("\n")[0]} for k in LIBRARIES if k != "crossref"]}
+    return {"libraries": [{"key": k, "name": LABELS.get(k, k), "needs_key": getattr(LIBRARIES[k], "needs_key", False),
+                           "about": (LIBRARIES[k].__doc__ or "").strip().split("\n")[0]} for k in LIBRARIES if k != "crossref"]}
 
 
 class SearchIn(BaseModel):
@@ -56,6 +57,7 @@ class SearchIn(BaseModel):
     include_types: list[str] = []
     exclude_types: list[str] = []
     concept_groups: list[list[str]] = []
+    keys: dict[str, str] = {}  # library -> the organisation's API key, sent by the web app's server only
 
 
 @app.post("/search", dependencies=[Depends(auth)])
@@ -63,14 +65,20 @@ async def search(body: SearchIn):
     async def one(q: SearchQuery):
         if q.library not in LIBRARIES:
             raise HTTPException(400, f"Unknown library {q.library}")
-        c = LIBRARIES[q.library]()
+        cls = LIBRARIES[q.library]
+        c = cls(key=body.keys.get(q.library, "")) if getattr(cls, "needs_key", False) else cls()
         try:
             return await c.search(q)
         finally:
             await c.close()
     results = await asyncio.gather(*[one(q) for q in body.queries], return_exceptions=True)
     ok = [r for r in results if not isinstance(r, Exception)]
-    failed = [f"{q.library}: {r}" for q, r in zip(body.queries, results) if isinstance(r, Exception)]
+    def scrub(t: str) -> str:  # an error must never carry an API key into the search log or the page
+        for k in body.keys.values():
+            if k:
+                t = t.replace(k, "…")
+        return t
+    failed = [scrub(f"{q.library}: {r}") for q, r in zip(body.queries, results) if isinstance(r, Exception)]
     merged, removed = dedupe([rec for r in ok for rec in r.records])
     kept, why = apply_filters(merged, year_from=body.year_from, year_to=body.year_to,
                               include_types=body.include_types, exclude_types=body.exclude_types)

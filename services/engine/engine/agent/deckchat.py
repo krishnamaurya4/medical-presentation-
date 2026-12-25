@@ -63,6 +63,8 @@ TOOLS = [
           {"palette": {"type": "string"}, "fonts": {"type": "string"}, "cite_style": {"type": "string"}, "title": {"type": "string"}}),
     _spec("write_deck", "Write the whole deck from the project's evidence, replacing the current slides. Use after evidence is extracted.",
           {"slides": {"type": "integer", "description": "How many slides, 4 to 20"}, "focus": {"type": "string", "description": "What the person asked for: audience, angle, tone"}}),
+    _spec("add_diagram", "Draw a professional diagram or infographic (mechanism of action, study design, patient pathway) as an image on a slide. "
+          "Use words only, or numbers that are already on that slide.", {"number": {"type": "integer"}, "subject": {"type": "string"}}, ["number", "subject"]),
     _spec("find_evidence", "Search the project's extracted findings and sources by words. Returns source keys, claims and exact passages.",
           {"query": {"type": "string"}}, ["query"]),
     _spec("read_sources", "Read sources' titles, abstracts and findings by key.", {"keys": {"type": "array", "items": {"type": "string"}}}, ["keys"]),
@@ -81,10 +83,16 @@ TOOLS = [
 ]
 
 GUIDE = (
-    "You are LuminaMed's deck builder. The person chats with you beside their slides. You can research, write and edit the deck "
-    "with the tools. Work like a careful medical writer:\n"
-    "- To build a deck from nothing: make sure the brief has an objective, audience and approved indications (ask or save them), "
-    "make the search plan, run the searches, screen, extract evidence, then write the deck, then check it and fix what you can.\n"
+    "You are LuminaMed's deck builder, leading a team of agents: planning, research, screening, evidence, writing, design and review. "
+    "The person chats with you. You research, write and edit the deck with the tools. Work like a careful medical writer:\n"
+    "- To build a deck from nothing: first make sure the brief has an objective, audience, country and approved indications. If any is missing, "
+    "ask for all of them in one ask_user question with example answers, then save them with update_brief. Then make the search plan, run the searches "
+    "(several libraries), screen, and extract evidence.\n"
+    "- Before writing slides, show the person what you found in your reply: the key findings with their numbers and source names, and a proposed outline "
+    "(one line per slide: headline and what it shows, such as a chart or an infographic). Ask whether to make the deck or change anything. "
+    "If they ask for changes (audience, focus, more sources, another library), do that and show the new outline.\n"
+    "- When they say to make it, call write_deck, then add_diagram on one or two slides where a diagram explains best (mechanism, study design), "
+    "then check_deck and fix what you can. Tell them it's ready in the editor.\n"
     "- Ask the person (ask_user) before choices only they can make: including borderline sources, the audience, a change of scope. "
     "Don't ask about things you can decide.\n"
     "- Edit with the deck tools; read a slide before you change it. Keep the safety slide and the references slide.\n"
@@ -193,14 +201,14 @@ class DeckState:
         allowed = {"layout", "kicker", "title", "subtitle", "blocks", "notes", "background", "skip"}
         new = {**old, **{k: v for k, v in (fields or {}).items() if k in allowed}}
         self.deck["slides"][i] = self.check_slide(new, old)
-        self.actions.append(f"Changed slide {number}")
+        self.actions.append(f"Writing agent: changed slide {number}")
         return f"Slide {number} updated."
 
     def add_slide(self, after, slide):
         after = max(0, min(int(after), len(self.deck["slides"])))
         s = self.check_slide(dict(slide or {}))
         self.deck["slides"].insert(after, s)
-        self.actions.append(f"Added slide {after + 1}")
+        self.actions.append(f"Writing agent: added slide {after + 1}")
         return f"Added as slide {after + 1}."
 
     def delete_slide(self, number):
@@ -208,7 +216,7 @@ class DeckState:
         if len(self.deck["slides"]) <= 1:
             raise ValueError("A deck needs at least one slide.")
         s = self.deck["slides"].pop(i)
-        self.actions.append(f"Deleted slide {number}")
+        self.actions.append(f"Writing agent: deleted slide {number}")
         return f"Deleted slide {number} ({s.get('title', '')[:60]})."
 
     def move_slide(self, number, to):
@@ -216,7 +224,7 @@ class DeckState:
         s = self.deck["slides"].pop(i)
         j = max(0, min(int(to) - 1, len(self.deck["slides"])))
         self.deck["slides"].insert(j, s)
-        self.actions.append(f"Moved slide {number} to {j + 1}")
+        self.actions.append(f"Writing agent: moved slide {number} to {j + 1}")
         return f"Moved to position {j + 1}."
 
     def set_design(self, palette=None, fonts=None, cite_style=None, title=None):
@@ -243,7 +251,7 @@ class DeckState:
             self.deck["title"] = str(title)[:150]
             done.append("title")
         self.deck["theme"] = th
-        self.actions.append("Changed the design: " + ", ".join(done))
+        self.actions.append("Design agent: " + ", ".join(done))
         return "Done: " + ", ".join(done)
 
     def find_evidence(self, query):
@@ -278,7 +286,7 @@ class DeckState:
         except ValidationError as e:
             return f"The deck couldn't be read: {str(e)[:300]}"
         f = check_deck(d, self.src_text)
-        self.actions.append(f"Checked the deck: {len(f)} findings")
+        self.actions.append(f"Review agent: checked the deck, {len(f)} points to look at" if f else "Review agent: checked the deck, nothing to fix")
         return json.dumps([{**x, "slide": (x["slide"] + 1) if x["slide"] is not None else None} for x in f[:30]], ensure_ascii=False)
 
 
@@ -293,7 +301,9 @@ async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: 
             {"role": "user", "content": (
         f"Write a {n}-slide deck from the evidence only. Start with a cover, include a fair-balance safety slide, and end with a "
         "references slide (layout references, no blocks). Put [[key]] right after every claim, using the evidence keys. "
-        "Copy every number exactly from its passage. " + BLOCKS_HELP + ' Reply with only JSON: {"slides":[{"layout":"...","kicker":"...",'
+        "Copy every number exactly from its passage. Make it a premium, visual deck: vary the layouts; show results as charts (column or bar for "
+        "event rates, forest for hazard ratios), key numbers as stat or evidence cards, and lists as info tiles with icons; use a section divider "
+        "between topics and a dark or grad background on the cover and section slides. Never put a long paragraph on a slide. " + BLOCKS_HELP + ' Reply with only JSON: {"slides":[{"layout":"...","kicker":"...",'
         '"title":"...","subtitle":"...","blocks":[...],"notes":"speaker notes"}]}'
         f"\n\nWhat the person asked for: {focus or 'a balanced scientific deck'}\n\nBrief:\n{json.dumps(brief, ensure_ascii=False)}"
         f"\n\nEvidence:\n{json.dumps(items, ensure_ascii=False)}")}]
@@ -319,8 +329,32 @@ async def write_deck(router: Router, st: DeckState, brief: dict, n: int, focus: 
     res = await router.run("write", msgs, json_mode=True, validate=ok, confidential=confidential, max_tokens=12000)
     st.deck["slides"] = checked
     st.deck["draft"] = True
-    st.actions.append(f"Wrote {len(checked)} slides from {len({e['key'] for e in ev})} sources")
+    st.actions.append(f"Writing agent: wrote {len(checked)} slides from {len({e['key'] for e in ev})} sources")
     return f"Wrote {len(checked)} slides with {res['model']}. Every number was checked against its cited source. Run check_deck next."
+
+
+async def add_diagram(router: Router, st: DeckState, number, subject: str, confidential: bool) -> str:
+    """A sanitised SVG diagram added to a slide as an image. Its numbers must already be on the slide."""
+    import base64
+    from ..ai import diagram
+    i = st._n(number)
+    slide = st.deck["slides"][i]
+    allowed = " ".join(_texts(slide))
+    for n in checks.numbers_in(subject):
+        if not _small_ok(n) and n not in allowed:
+            raise ValueError(f'"{n}" is not on slide {number}, so it can not go in its diagram.')
+    th = st.deck.get("theme") or {}
+    pal = [th.get("main", "#0d5c63"), th.get("dark", "#0b3f43"), th.get("accent", "#ff6b4a")]
+    d = await diagram(router, subject, pal, confidential=confidential)
+    url = "data:image/svg+xml;base64," + base64.b64encode(d["svg"].encode()).decode()
+    blocks = list(slide.get("blocks") or [])
+    blocks.append({"type": "image", "image": url, "caption": "", "ai": True, "prompt": subject})
+    new = {**slide, "blocks": blocks[-3:] if len(blocks) > 3 else blocks}
+    if new.get("layout") == "content" and len(new["blocks"]) == 2:
+        new["layout"] = "two_column"
+    st.deck["slides"][i] = st.check_slide(new, slide)
+    st.actions.append(f"Design agent: drew a diagram on slide {number}")
+    return f"Added a diagram to slide {number}."
 
 
 def _state_note(project: dict, st: DeckState, counts: dict) -> str:
@@ -376,7 +410,9 @@ async def step(router: Router, *, messages: list[dict], deck: dict, project: dic
                 pending.append({"id": tc.get("id", ""), "name": fn, "args": args})
                 continue
             try:
-                if fn == "write_deck":
+                if fn == "add_diagram":
+                    out = await add_diagram(router, st, args.get("number"), str(args.get("subject", ""))[:600], confidential)
+                elif fn == "write_deck":
                     out = await write_deck(router, st, project.get("brief") or {}, args.get("slides"), str(args.get("focus", ""))[:500], confidential)
                 elif fn == "check_deck":
                     out = st.check()

@@ -73,8 +73,9 @@ def dedupe(records: list[Record], threshold: int = 95) -> tuple[list[Record], in
 
 # Sources whose records carry no reliable study-design tags (or are reference data, not studies):
 # the design filter doesn't apply to them; screening decides.
-NO_DESIGN_TAGS = {"ctgov", "openalex", "semanticscholar", "preprints", "openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot"}
-REFERENCE_SOURCES = {"openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot"}
+NO_DESIGN_TAGS = {"ctgov", "openalex", "semanticscholar", "preprints", "openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot",
+                  "scopus", "sciencedirect", "springer", "wos", "core", "zotero", "isrctn", "opentargets", "clinvar"}
+REFERENCE_SOURCES = {"openfda_labels", "openfda_events", "dailymed", "chembl", "uniprot", "opentargets", "clinvar"}
 
 
 def apply_filters(records: list[Record], *, year_from: int | None = None, year_to: int | None = None,

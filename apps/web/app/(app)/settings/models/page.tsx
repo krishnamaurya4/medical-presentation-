@@ -33,7 +33,7 @@ export default async function Models() {
 
   return (
     <>
-      <div className="head"><div><h2>Models and credits</h2><span className="note">These are your organisation&apos;s defaults. Anyone who can run AI can pick another allowed model at each AI button; free models never appear for confidential projects.</span></div></div>
+      <div className="head"><div><a href="/home" className="back">← Home</a><h2>Models and credits</h2><span className="note">These are your organisation&apos;s defaults. Anyone who can run AI can pick another allowed model at each AI button; free models never appear for confidential projects.</span></div></div>
       {err ? <div className="pend">The engine isn&apos;t reachable yet: {err}</div> : (
         <form action={save} className="box rt">
           {Object.entries(routes!.tasks).map(([k, t]) => (

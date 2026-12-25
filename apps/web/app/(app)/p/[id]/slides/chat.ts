@@ -58,8 +58,9 @@ async function context(sb: Awaited<ReturnType<typeof supabaseServer>>, projectId
   return { sources, evidence };
 }
 
-const LABEL: Record<string, string> = { update_brief: "Saving the brief", make_search_plan: "Making the search plan", run_search: "Searching the libraries",
-  screen_sources: "Screening the sources", extract_evidence: "Extracting findings with exact passages" };
+const LABEL: Record<string, string> = { update_brief: "Brief agent: saving the brief", make_search_plan: "Planning agent: making the search plan", run_search: "Research agent: searching the libraries",
+  screen_sources: "Screening agent: screening the sources", extract_evidence: "Evidence agent: extracting findings with exact passages" };
+const AGENT: Record<string, string> = { update_brief: "Brief agent", make_search_plan: "Planning agent", run_search: "Research agent", screen_sources: "Screening agent", extract_evidence: "Evidence agent" };
 
 /** Runs one research tool with the person's own access and returns what the model should know. */
 async function runTool(projectId: string, p: Pending, model: string): Promise<{ result: unknown; line: string }> {
@@ -142,11 +143,11 @@ export async function chatStep(deckId: string, deck: Deck, model = ""): Promise<
         row.display.push({ role: "step", text: `${LABEL[p.name] ?? p.name}…`, at: now() });
         try {
           const { result, line } = await runTool(projectId, p, model);
-          row.display[row.display.length - 1] = { role: "step", text: line || LABEL[p.name] || p.name, at: now() };
+          row.display[row.display.length - 1] = { role: "step", text: `${AGENT[p.name] ?? "Agent"}: ${line || p.name}`, at: now() };
           row.messages.push({ role: "tool", tool_call_id: p.id, content: JSON.stringify(result).slice(0, 5000) });
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
-          row.display[row.display.length - 1] = { role: "error", text: `${LABEL[p.name] ?? p.name} didn't work: ${msg.slice(0, 300)}`, at: now() };
+          row.display[row.display.length - 1] = { role: "error", text: `${(LABEL[p.name] ?? p.name).replace(/^\w+ agent: /, "")} didn't work: ${msg.slice(0, 300)}`, at: now() };
           row.messages.push({ role: "tool", tool_call_id: p.id, content: `Failed: ${msg.slice(0, 500)}` });
         }
       }
