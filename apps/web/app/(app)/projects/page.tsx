@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getCtx } from "@/lib/org";
 import { supabaseServer } from "@/lib/supabase/server";
-import { createFolder, createProject } from "./actions";
+import { createDemo, createFolder, createProject } from "./actions";
 
 type SP = Promise<{ q?: string; industry?: string; year?: string; month?: string; folder?: string }>;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -23,7 +23,8 @@ export default async function Projects({ searchParams }: { searchParams: SP }) {
   const tree = (folders ?? []).filter((x) => !x.parent_id).flatMap((x) => [x, ...(folders ?? []).filter((y) => y.parent_id === x.id)]);
   return (
     <>
-      <div className="head"><div><h2>Projects</h2><span className="note">Each study or deck is its own project</span></div></div>
+      <div className="head"><div><h2>Projects</h2><span className="note">Each study or deck is its own project</span></div>
+        {c.can("create") && !(all ?? []).some((p) => p.name.startsWith("Demo:")) && <form action={createDemo}><button className="sm">Try the demo project</button></form>}</div>
       <div className="pj">
         <div className="ftree">
           <Link className={!f.folder ? "on" : ""} href="/projects"><span>All projects</span><span>{all?.length ?? 0}</span></Link>

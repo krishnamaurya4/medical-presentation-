@@ -1,5 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { supabaseServer } from "./supabase/server";
 
 export type Perm = "viewAll" | "create" | "agents" | "edit" | "approveMed" | "approveMlr" | "export" | "paid" | "users" | "brand" | "templates" | "integ" | "prompts";
@@ -13,10 +14,14 @@ export type Ctx = {
 };
 
 /** The signed-in user, their organisation and role. Sends them to sign in or set up an organisation if needed. */
-export async function getCtx(): Promise<Ctx> {
+// cache(): the layout, the page and its helpers share one lookup per request instead of each asking Supabase again.
+export const getCtx = cache(async (): Promise<Ctx> => {
   const sb = await supabaseServer();
-  const { data: u } = await sb.auth.getUser();
-  if (!u.user) redirect("/login");
+  // getClaims checks the signed session token without a round trip to Supabase Auth when the project uses signing keys.
+  const { data: cl } = await sb.auth.getClaims();
+  const claims = cl?.claims as { sub?: string; email?: string } | undefined;
+  if (!claims?.sub) redirect("/login");
+  const u = { user: { id: claims.sub, email: claims.email } };
   const { data: m } = await sb
     .from("members")
     .select("org_id, orgs(id,name,tagline,brand_main,brand_accent,brand_on_slides), roles(key,name,permissions)")
@@ -27,4 +32,4 @@ export async function getCtx(): Promise<Ctx> {
   const org = m.orgs as unknown as Ctx["org"];
   const role = m.roles as unknown as Ctx["role"];
   return { userId: u.user.id, email: u.user.email ?? "", org, role, can: (p) => role.permissions.includes(p) };
-}
+});

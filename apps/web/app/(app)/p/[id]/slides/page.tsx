@@ -1,4 +1,3 @@
-import { revalidatePath } from "next/cache";
 import { Editor, type Appr, type Cmt, type Rec, type Ver } from "@/components/editor/Editor";
 import type { Line } from "./chat";
 import { starterDeck, type Deck } from "@/lib/deck";
@@ -14,25 +13,20 @@ export default async function Slides({ params, searchParams }: { params: Promise
   const start = Math.max(0, Number((await searchParams).s ?? 0) || 0);
   const c = await getCtx();
   const sb = await supabaseServer();
-  const [{ data: p }, { data: d }] = await Promise.all([
+  const [{ data: p }, { data: found }] = await Promise.all([
     sb.from("projects").select("name,brief,confidential").eq("id", id).single(),
     sb.from("decks").select("id,spec,version,updated_at").eq("project_id", id).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
-  async function create() {
-    "use server";
-    const sb = await supabaseServer();
-    const ctx = await getCtx();
-    if (!ctx.can("edit")) return;
-    const spec = starterDeck(p?.name ?? "Deck", (p?.brief ?? {}) as Record<string, string>, ctx.org.brand_on_slides ? ctx.org.name : "Client");
-    const { data: deck } = await sb.from("decks").insert({ project_id: id, spec }).select("id").single();
-    if (deck) await sb.from("deck_versions").insert({ deck_id: deck.id, version: 1, spec, note: "Starter deck", created_by: ctx.userId });
-    revalidatePath(`/p/${id}/slides`);
+  // No deck yet: start one at once, so the chat and the editor are ready to use.
+  let d = found;
+  if (!d && c.can("edit")) {
+    const spec = starterDeck(p?.name ?? "Deck", (p?.brief ?? {}) as Record<string, string>, c.org.brand_on_slides ? c.org.name : "Client");
+    const { data: deck } = await sb.from("decks").insert({ project_id: id, spec }).select("id,spec,version,updated_at").single();
+    if (deck) await sb.from("deck_versions").insert({ deck_id: deck.id, version: 1, spec, note: "Starter deck", created_by: c.userId });
+    d = deck;
   }
-
-  if (!d) return (
-    <form action={create} className="box"><p style={{ marginTop: 0 }}>No deck yet. Start one, then build it from the evidence.</p><button className="pri" disabled={!c.can("edit")}>Start the deck</button></form>
-  );
+  if (!d) return <div className="box"><p style={{ margin: 0 }}>No deck yet. Someone with edit access can start it.</p></div>;
 
   const [{ data: recs }, { data: cm }, { data: vs }, { data: ap }, { data: chat }] = await Promise.all([
     sb.from("records").select("key,data").eq("project_id", id).eq("screen", "include").limit(500),

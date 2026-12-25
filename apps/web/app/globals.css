@@ -319,9 +319,9 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 .np{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
 .np div{background:var(--panel);border-radius:12px;padding:12px;font-size:13.5px}
 @media(max-width:800px){.np{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(min-width:1301px){.ed{grid-template-columns:140px minmax(0,1fr) 320px}}
-@media(min-width:721px) and (max-width:1300px){.ed{grid-template-columns:130px minmax(0,1fr)}}
-@media(max-width:1300px){.insp{grid-column:1/-1;position:static!important;max-height:none!important}}
+@media(min-width:1101px){.ed{grid-template-columns:120px minmax(0,1fr) 340px}}
+@media(min-width:721px) and (max-width:1100px){.ed{grid-template-columns:120px minmax(0,1fr)}}
+@media(max-width:1100px){.insp{grid-column:1/-1;position:static!important;max-height:none!important}}
 .insp{border:1px solid var(--line);border-radius:16px;background:var(--card);box-shadow:var(--sh);padding:12px 14px 16px;align-self:start;position:sticky;top:12px;max-height:calc(100vh - 40px);overflow:auto;font-size:14px}
 .insp .seg{width:100%;display:flex}.insp .seg button{flex:1;padding:0 6px}
 .insp h5{font:600 12.5px Inter,sans-serif;color:var(--mute);margin:16px 0 7px;letter-spacing:.02em}
@@ -465,3 +465,12 @@ input[type=number]{font:16px Inter,sans-serif;width:120px;min-height:40px;border
 .cmsg.ai{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
 .cstep{font-size:12.5px;color:var(--mute);padding:0 4px}.cstep.bad{color:var(--coral)}
 .chat textarea{width:100%}
+
+/* project steps */
+.ptabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:20px;border-bottom:1px solid var(--line)}
+.ptabs a{padding:9px 14px;text-decoration:none;color:var(--mute);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.ptabs a:hover{color:var(--ink)}.ptabs a.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:600}
+/* loading placeholders */
+.skel .sk{background:linear-gradient(90deg,var(--panel) 0%,var(--line) 50%,var(--panel) 100%);background-size:200% 100%;border-radius:10px;animation:sk 1.2s ease-in-out infinite}
+@keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skel .sk{animation:none}}
